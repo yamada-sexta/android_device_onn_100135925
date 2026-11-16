@@ -15,7 +15,7 @@ PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
 
 # Retain the panel brightness curve and wired-headset input-event setting.
 # The OEM product overlay is replaced by this system-only GSI experiment.
-PRODUCT_PACKAGE_OVERLAYS += device/onn/100135925/overlay
+PRODUCT_PACKAGE_OVERLAYS := device/onn/100135925/overlay $(PRODUCT_PACKAGE_OVERLAYS)
 
 # Focused hardware init: offline charger entry point and stock SKU Wi-Fi default.
 PRODUCT_COPY_FILES += \
