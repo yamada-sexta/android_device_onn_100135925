@@ -11,3 +11,6 @@ TARGET_NO_RECOVERY := true
 # Stock vendor/policy is retained; emit Lineage's matching dynamic policy on
 # system_ext instead of assuming a newly built vendor policy will be installed.
 TARGET_USES_PREBUILT_VENDOR_SEPOLICY := true
+
+# Permit the physical-userdata guard to distinguish normal boots from DSU.
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/onn/100135925/sepolicy/private

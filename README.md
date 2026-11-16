@@ -64,6 +64,31 @@ positive integer to change it. With the measured 12-CPU host and available RAM,
 the initial compilation uses `ONN_BUILD_JOBS=6 NINJA_HIGHMEM_NUM_JOBS=2
 scripts/build-framework.sh --stock-spl-compat` to limit memory-heavy jobs.
 
+Before building an image, apply the reviewed physical-userdata guard:
+
+```sh
+uv run scripts/source_patches.py --apply
+uv run scripts/source_patches.py --check --require-applied
+```
+
+The guard changes only Android tune2fs main, before option parsing/device open.
+It recognizes the two retained physical userdata by-name spellings and permits
+them only with explicit `ro.gsid.image_running=0`; guest, absent, unreadable or
+invalid state refuses. Other paths delegate unchanged. It does not cover other
+physical aliases or other executables. The device system_ext policy adds only
+fsck's read access to the guest-state property. Actual Android compilation,
+generated policy/labels and image executable provenance remain required.
+
+The patch manifest fixes the source revision, patch bytes and complete original/
+patched file hashes. The helper refuses unrelated/staged/untracked source work;
+pinning accepts only the exact reviewed patch. Revert the owned patch with
+`uv run scripts/source_patches.py --revert` before source sync, then reapply
+after revision review. The image wrapper checks the applied state without
+changing sources. Native host controls tested real upstream main and libraries
+with a test-only property stub and an open trap: 14 no-open refusals, two trapped
+normal-state delegations and two successful synthetic ext4 updates. This does
+not establish Android property/policy or actual userdata behavior.
+
 The inherited compliance-GSI debug-policy setting emits a warning for this
 device-specific product name. Source review shows it installs an extra
 userdebug platform CIL copy and enables a guarded search path requiring

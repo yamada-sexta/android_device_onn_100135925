@@ -1,0 +1,3 @@
+# The physical-userdata pre-open guard requires explicit normal/DSU state.
+# Missing or unreadable state refuses the known physical paths.
+get_prop(fsck, gsid_prop)
