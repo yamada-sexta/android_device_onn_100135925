@@ -50,6 +50,11 @@ For the equivalent direct workflow, export `OUT_DIR=out-stock-spl` before
 `source build/envsetup.sh`, then lunch `lineage_100135925-onn_stock_spl-userdebug`.
 Keep `KEEP_VNDK=true` exported before either lunch target.
 
+The build wrapper defaults to four parallel jobs. Set `ONN_BUILD_JOBS` to a
+positive integer to change it. With the measured 12-CPU host and available RAM,
+the initial compilation uses `ONN_BUILD_JOBS=6 NINJA_HIGHMEM_NUM_JOBS=2
+scripts/build-framework.sh --stock-spl-compat` to limit memory-heavy jobs.
+
 The inherited compliance-GSI debug-policy setting currently emits an Android
 warning for this device-specific product name. It remains an explicit review
 item before an image build; successful dumpvars is not policy or boot proof.
