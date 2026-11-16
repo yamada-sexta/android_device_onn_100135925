@@ -13,7 +13,7 @@ PRODUCT_MODEL := 100135925
 # Measured stock density; native display timing remains in stock vendor/DTBO.
 PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
 
-# Retain the panel brightness curve and wired-headset input-event setting.
+# Retain the panel/input settings and stock standard SystemUI doze component.
 # The OEM product overlay is replaced by this system-only GSI experiment.
 PRODUCT_PACKAGE_OVERLAYS := device/onn/100135925/overlay $(PRODUCT_PACKAGE_OVERLAYS)
 

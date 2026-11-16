@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <!-- Panel and input settings from the exact TTA.43 product framework overlay. -->
+    <!-- Panel, input and doze settings from the exact TTA.43 product framework overlay. -->
     <!-- Float literals round-trip the shipped 32-bit resource values. -->
     <bool name="config_automatic_brightness_available">true</bool>
     <integer-array name="config_autoBrightnessLevels">
@@ -75,4 +75,6 @@
     </array>
     <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.0368812196</item>
     <bool name="config_useDevInputEventForAudioJack">true</bool>
+    <!-- Override the retained vendor overlay's older OEM doze component. -->
+    <string name="config_dozeComponent" translatable="false">com.android.systemui/com.android.systemui.doze.DozeService</string>
 </resources>
