@@ -29,7 +29,10 @@ Source closure remains incremental until the actual image build completes.
 The sync helper applies tracked Git non-cone patterns to unused VNDK snapshot
 versions. Their genuine root module definitions, ARM64 library-list text and
 licenses satisfy upstream APEX metadata; unrelated old shared libraries are
-excluded. VNDK31 keeps its real libraries. Run `uv run
+excluded. VNDK31 keeps its real libraries. The same guarded selector keeps the
+Google API client's declared Python code and omits its unused discovery JSON.
+Standalone uninstalled test directories use recorded native sparse scopes;
+required runtime definitions remain unchanged. Run `uv run
 scripts/apply-source-selections.py --check-only` to check this source boundary.
 
 Run `scripts/check-product-config.sh` from the project root for actual Android
