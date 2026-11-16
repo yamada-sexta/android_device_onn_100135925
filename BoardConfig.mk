@@ -7,3 +7,7 @@ TARGET_BOARD_PLATFORM := mt6768
 TARGET_BOOTLOADER_BOARD_NAME := t402aa
 TARGET_NO_KERNEL := true
 TARGET_NO_RECOVERY := true
+
+# Stock vendor/policy is retained; emit Lineage's matching dynamic policy on
+# system_ext instead of assuming a newly built vendor policy will be installed.
+TARGET_USES_PREBUILT_VENDOR_SEPOLICY := true

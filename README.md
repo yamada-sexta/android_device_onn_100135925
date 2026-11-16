@@ -26,6 +26,12 @@ checkout and link this subtree into `workspace/lineageos/device/onn/100135925`.
 Add explicitly named projects only when a concrete dependency requires them.
 An eventual image build will require more sources than this audit checkout.
 
+The sync helper applies tracked Git non-cone patterns to unused VNDK snapshot
+versions. Their genuine root module definitions, ARM64 library-list text and
+licenses satisfy upstream APEX metadata; unrelated old shared libraries are
+excluded. VNDK31 keeps its real libraries. Run `uv run
+scripts/apply-source-selections.py --check-only` to check this source boundary.
+
 Run `scripts/check-product-config.sh` from the project root for actual Android
 dumpvars without automatic source fetching. The sync helper generates a small
 workspace-only `device/onn/AndroidProducts.mk` adapter to discover this linked
