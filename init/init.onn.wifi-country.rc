@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Stock init.walmart.timezone.rc supplies this SKU-derived Wi-Fi default.
+# Preserve an existing boot value; do not guess a country for unknown SKUs.
+on property:ro.boot.sku=US && property:ro.boot.wificountrycode=
+    setprop ro.boot.wificountrycode US
+
+on property:ro.boot.sku=CA && property:ro.boot.wificountrycode=
+    setprop ro.boot.wificountrycode CA
