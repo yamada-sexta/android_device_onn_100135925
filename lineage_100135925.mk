@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+# Experimental system-only target, not a hardware-complete native release.
+# Keep the upstream GSI defaults until measured compatibility requires a change.
+KEEP_VNDK := true
+$(call inherit-product, vendor/lineage/build/target/product/lineage_gsi_arm64.mk)
+
+PRODUCT_NAME := lineage_100135925
+PRODUCT_DEVICE := 100135925
+PRODUCT_BRAND := onn
+PRODUCT_MANUFACTURER := onn
+PRODUCT_MODEL := 100135925
+
+# Measured stock density; native display timing remains in stock vendor/DTBO.
+PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
+
+# Stock vendor uses VNDK 31. Do not fetch unrelated historical snapshots.
+PRODUCT_EXTRA_VNDK_VERSIONS := 31
+
+# Only system.img is an experiment deliverable. Never distribute generic vendor
+# or boot artifacts, or offer an OTA assembled from this provisional target.
+TARGET_NO_KERNEL_OVERRIDE := true
+TARGET_FORCE_OTA_PACKAGE := false
+TARGET_SKIP_OTA_PACKAGE := true
+PRODUCT_BUILD_GENERIC_OTA_PACKAGE := false
+PRODUCT_BUILD_SYSTEM_IMAGE := true
+PRODUCT_BUILD_BOOT_IMAGE := false
+PRODUCT_BUILD_RECOVERY_IMAGE := false
+PRODUCT_BUILD_VENDOR_BOOT_IMAGE := false
+PRODUCT_BUILD_INIT_BOOT_IMAGE := false
+PRODUCT_BUILD_VENDOR_IMAGE := false
+PRODUCT_BUILD_VBMETA_IMAGE := false
+PRODUCT_BUILD_SUPER_PARTITION := false
+PRODUCT_BUILD_SUPER_EMPTY_IMAGE := false

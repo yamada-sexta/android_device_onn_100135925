@@ -1,0 +1,49 @@
+# Initial framework target
+
+`lineage_100135925-ap2a-userdebug` derives from the unmodified LOS 21 ARM64 GSI
+product, with stock density 160 and only the required extra VNDK 31 snapshot.
+Its role is a bounded framework compatibility experiment before a native port.
+It builds no replacement kernel, boot, DTBO, recovery, vendor, super, or OTA.
+The generic board retains ARM64 plus 32-bit ARM userspace support.
+
+**Not ready to flash.** Android's product configuration now evaluates this
+target, but the current source checkout is deliberately partial. Full Soong
+module analysis, VINTF, SELinux semantics,
+native library dependencies, partition capacity and on-device behavior still
+need validation. A GNU Make smoke check alone is not Android build validation.
+
+The inherited GSI merges product/system_ext into system and installs a skip-mount
+configuration. That differs from stock's split framework partitions and loses
+OEM framework services/policy unless explicitly accounted for. See
+[boundary audit](../../../../docs/framework-boundary.md) and
+[first experiment](../../../../docs/experiments/2026-11-15-los21-framework.md).
+Do not copy arbitrary stock framework JARs or alter vendor target level to hide
+compatibility failures. No permissive policy, replacement HAL, kernel patch,
+or stock binary is included here.
+
+Use `scripts/sync-sources.sh` from the project root to reproduce the small audit
+checkout and link this subtree into `workspace/lineageos/device/onn/100135925`.
+Add explicitly named projects only when a concrete dependency requires them.
+An eventual image build will require more sources than this audit checkout.
+
+Run `scripts/check-product-config.sh` from the project root for actual Android
+dumpvars without automatic source fetching. The sync helper generates a small
+workspace-only `device/onn/AndroidProducts.mk` adapter to discover this linked
+product. Keep global `ALLOW_BP_UNDER_SYMLINKS` unset: enabling it discovers the
+upstream `build/tools` directory twice and causes duplicate modules. When the
+image-build source closure is available, use the branch's release name:
+
+```sh
+cd workspace/lineageos
+unset ALLOW_BP_UNDER_SYMLINKS
+source build/envsetup.sh
+lunch lineage_100135925-ap2a-userdebug
+```
+
+The inherited compliance-GSI debug-policy setting currently emits an Android
+warning for this device-specific product name. It remains an explicit review
+item before an image build; successful dumpvars is not policy or boot proof.
+
+The adapter covers current Make product/board files; this device tree currently
+has no Android.bp. Adding device-local Soong modules will need explicit source
+discovery integration, without enabling traversal of every upstream symlink.
