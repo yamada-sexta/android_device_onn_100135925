@@ -33,7 +33,11 @@ excluded. VNDK31 keeps its real libraries. The same guarded selector keeps the
 Google API client's declared Python code and omits its unused discovery JSON.
 Standalone uninstalled test directories use recorded native sparse scopes;
 required runtime definitions remain unchanged. Run `uv run
-scripts/apply-source-selections.py --check-only` to check this source boundary.
+scripts/apply-source-selections.py --check-only` to check this source boundary. The sync
+helper also replays exact native cone paths for reused worktrees; run `uv run
+scripts/apply-native-source-selections.py --check-only` to verify those scopes.
+Changing a native scope refuses dirty sources; already matching scopes are left
+untouched, including separately verified source patches.
 
 Run `scripts/check-product-config.sh` from the project root for actual Android
 dumpvars without automatic source fetching. The sync helper generates a small
