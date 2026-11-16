@@ -72,10 +72,11 @@ uv run scripts/source_patches.py --check --require-applied
 ```
 
 The guard changes only Android tune2fs main, before option parsing/device open.
-It recognizes the two retained physical userdata by-name spellings and permits
-them only with explicit `ro.gsid.image_running=0`; guest, absent, unreadable or
-invalid state refuses. Other paths delegate unchanged. It does not cover other
-physical aliases or other executables. The device system_ext policy adds only
+It recognizes the two retained physical userdata by-name spellings as the final
+device argument, matching the retained action, and permits them only with
+explicit `ro.gsid.image_running=0`; guest, absent, unreadable or invalid state
+refuses. Other paths delegate unchanged. It does not cover other argument
+layouts, physical aliases or executables. The device system_ext policy adds only
 fsck's read access to the guest-state property. Actual Android compilation,
 generated policy/labels and image executable provenance remain required.
 
