@@ -52,6 +52,13 @@ uninstalled DRM VTS subtrees whose data dependencies require proprietary test
 prebuilts. All other selected Blueprint files and DRM HAL sources are preserved;
 the same source-selection check verifies the exact original interface files.
 
+Inherited AVF declarations also require two sets of Microdroid guest inputs.
+The sync helper fetches project metadata first and prepares exact-file Git
+checkouts before its local checkout step. Each guest project keeps its original
+Blueprint declaration, kernel and two modules; unrelated physical-kernel/debug
+images and modules remain unhydrated. These inputs do not change this device's
+stock boot/kernel selection. The source checker verifies their original bytes.
+
 Run `scripts/check-product-config.sh` from the project root for actual Android
 dumpvars without automatic source fetching. The sync helper generates a small
 workspace-only `device/onn/AndroidProducts.mk` adapter to discover this linked
