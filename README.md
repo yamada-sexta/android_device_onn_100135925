@@ -24,6 +24,9 @@ or stock binary is included here.
 Use `scripts/sync-sources.sh` from the project root to reproduce the selective framework
 build checkout and link this subtree into `workspace/lineageos/device/onn/100135925`.
 Add explicitly named projects only when a concrete dependency requires them.
+The upstream manifest itself is fixed by `scripts/upstream-manifest-revision.txt`;
+project pins and sparse selections must be reviewed together before changing it.
+This avoids branch updates changing project identities during an incremental build.
 Source closure remains incremental until the actual image build completes.
 
 The sync helper applies tracked Git non-cone patterns to unused VNDK snapshot
