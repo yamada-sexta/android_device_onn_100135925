@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Match the observed stock framework SPL for a separately selected experiment.
+# This aligns one Keymaster input; it does not establish safe userdata rollback.
+load("//build/make/core/release_config.scl", "value")
+
+values = [
+    value("RELEASE_PLATFORM_SECURITY_PATCH", "2025-03-05"),
+]

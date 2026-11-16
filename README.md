@@ -41,6 +41,15 @@ source build/envsetup.sh
 lunch lineage_100135925-ap2a-userdebug
 ```
 
+The optional `--stock-spl-compat` argument on `scripts/check-product-config.sh`
+and `scripts/build-framework.sh` selects `onn_stock_spl` and keeps outputs in
+`out-stock-spl`, separate from the default `ap2a` / `out`. This profile retains
+the stock `2025-03-05` framework security patch value for Trustonic compatibility
+experiments. It does not establish safe userdata rollback or boot compatibility.
+For the equivalent direct workflow, export `OUT_DIR=out-stock-spl` before
+`source build/envsetup.sh`, then lunch `lineage_100135925-onn_stock_spl-userdebug`.
+Keep `KEEP_VNDK=true` exported before either lunch target.
+
 The inherited compliance-GSI debug-policy setting currently emits an Android
 warning for this device-specific product name. It remains an explicit review
 item before an image build; successful dumpvars is not policy or boot proof.
