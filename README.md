@@ -36,6 +36,7 @@ image-build source closure is available, use the branch's release name:
 ```sh
 cd workspace/lineageos
 unset ALLOW_BP_UNDER_SYMLINKS
+export KEEP_VNDK=true
 source build/envsetup.sh
 lunch lineage_100135925-ap2a-userdebug
 ```
