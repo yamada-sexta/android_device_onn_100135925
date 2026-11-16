@@ -46,6 +46,12 @@ native source directories plus four exact original license files. This keeps
 required legal metadata without downloading unused macOS tools; the same
 `apply-source-selections.py --check-only` command verifies their original bytes.
 
+The hardware-interface selection also keeps 22 original root-only DRM files
+alongside the DRM runtime and API directories. This excludes six isolated,
+uninstalled DRM VTS subtrees whose data dependencies require proprietary test
+prebuilts. All other selected Blueprint files and DRM HAL sources are preserved;
+the same source-selection check verifies the exact original interface files.
+
 Run `scripts/check-product-config.sh` from the project root for actual Android
 dumpvars without automatic source fetching. The sync helper generates a small
 workspace-only `device/onn/AndroidProducts.mk` adapter to discover this linked
