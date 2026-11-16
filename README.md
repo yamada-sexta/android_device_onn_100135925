@@ -21,10 +21,10 @@ Do not copy arbitrary stock framework JARs or alter vendor target level to hide
 compatibility failures. No permissive policy, replacement HAL, kernel patch,
 or stock binary is included here.
 
-Use `scripts/sync-sources.sh` from the project root to reproduce the small audit
-checkout and link this subtree into `workspace/lineageos/device/onn/100135925`.
+Use `scripts/sync-sources.sh` from the project root to reproduce the selective framework
+build checkout and link this subtree into `workspace/lineageos/device/onn/100135925`.
 Add explicitly named projects only when a concrete dependency requires them.
-An eventual image build will require more sources than this audit checkout.
+Source closure remains incremental until the actual image build completes.
 
 The sync helper applies tracked Git non-cone patterns to unused VNDK snapshot
 versions. Their genuine root module definitions, ARM64 library-list text and
