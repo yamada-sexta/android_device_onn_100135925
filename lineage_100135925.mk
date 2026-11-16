@@ -16,6 +16,9 @@ PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
 # Stock vendor uses VNDK 31. Do not fetch unrelated historical snapshots.
 PRODUCT_EXTRA_VNDK_VERSIONS := 31
 
+# Optional declarations for OEM endpoints retained in the exact stock vendor.
+DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += device/onn/100135925/compatibility_matrix.xml
+
 # Only system.img is an experiment deliverable. Never distribute generic vendor
 # or boot artifacts, or offer an OTA assembled from this provisional target.
 TARGET_NO_KERNEL_OVERRIDE := true
