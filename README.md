@@ -41,6 +41,10 @@ helper also replays exact native cone paths for reused worktrees; run `uv run
 scripts/apply-native-source-selections.py --check-only` to verify those scopes.
 Changing a native scope refuses dirty sources; already matching scopes are left
 untouched, including separately verified source patches.
+The prebuilt miscellaneous-tools project uses a mixed selection: all tracked
+native source directories plus four exact original license files. This keeps
+required legal metadata without downloading unused macOS tools; the same
+`apply-source-selections.py --check-only` command verifies their original bytes.
 
 Run `scripts/check-product-config.sh` from the project root for actual Android
 dumpvars without automatic source fetching. The sync helper generates a small
