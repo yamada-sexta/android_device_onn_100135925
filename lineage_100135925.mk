@@ -13,8 +13,9 @@ PRODUCT_MODEL := 100135925
 # Measured stock density; native display timing remains in stock vendor/DTBO.
 PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
 
-# Retain the stock SKU-derived first-boot Wi-Fi default without OEM init extras.
+# Focused hardware init: offline charger entry point and stock SKU Wi-Fi default.
 PRODUCT_COPY_FILES += \
+    device/onn/100135925/init/init.onn.charger.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.charger.rc \
     device/onn/100135925/init/init.onn.wifi-country.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.wifi-country.rc
 
 # Stock vendor uses VNDK 31. Do not fetch unrelated historical snapshots.

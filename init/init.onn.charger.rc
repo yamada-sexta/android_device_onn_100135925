@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# AOSP health/2.1 charger example; use the retained vendor health HAL.
+# Framebuffer nodes are root:graphics before post-fs-data on this device.
+service charger /system/bin/charger
+    class charger
+    user system
+    group system wakelock input graphics
+    capabilities SYS_BOOT
+    file /dev/kmsg w
+    file /sys/fs/pstore/console-ramoops-0 r
+    file /sys/fs/pstore/console-ramoops r
+    file /proc/last_kmsg r
