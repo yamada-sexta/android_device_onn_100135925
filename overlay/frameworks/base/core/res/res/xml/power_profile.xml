@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Exact TTA.43 model software estimates; not per-unit calibration. -->
+<!-- Preserve legacy CPU keys without inventing or merging power values. -->
+<device name="Android">
+    <item name="ambient.on">16</item>
+    <item name="screen.on">0.1</item>
+    <item name="screen.full">470</item>
+    <item name="bluetooth.active">2.5</item>
+    <item name="bluetooth.on">1</item>
+    <item name="wifi.on">0.3</item>
+    <item name="wifi.active">30</item>
+    <item name="wifi.scan">0.5</item>
+    <item name="audio">27</item>
+    <item name="video">120</item>
+    <item name="camera.flashlight">136</item>
+    <item name="camera.avg">173</item>
+    <item name="gps.on">0.2</item>
+    <item name="radio.active">0.1</item>
+    <item name="radio.scanning">0.1</item>
+    <array name="radio.on">
+        <value>0.2</value>
+        <value>0.1</value>
+    </array>
+    <array name="cpu.active">
+        <value>23</value>
+    </array>
+    <array name="cpu.clusters.cores">
+        <value>6</value>
+        <value>2</value>
+    </array>
+    <array name="cpu.core_speeds.cluster0">
+        <value>500000</value>
+        <value>774000</value>
+        <value>850000</value>
+        <value>900000</value>
+        <value>950000</value>
+        <value>999000</value>
+        <value>1050000</value>
+        <value>1100000</value>
+        <value>1175000</value>
+        <value>1275000</value>
+        <value>1325000</value>
+        <value>1375000</value>
+        <value>1450000</value>
+        <value>1500000</value>
+        <value>1625000</value>
+        <value>1800000</value>
+    </array>
+    <array name="cpu.core_speeds.cluster1">
+        <value>850000</value>
+        <value>909000</value>
+        <value>998000</value>
+        <value>1087000</value>
+        <value>1176000</value>
+        <value>1295000</value>
+        <value>1354000</value>
+        <value>1443000</value>
+        <value>1532000</value>
+        <value>1621000</value>
+        <value>1710000</value>
+        <value>1800000</value>
+        <value>1850000</value>
+        <value>1900000</value>
+        <value>1950000</value>
+        <value>2000000</value>
+    </array>
+    <array name="cpu.active.cluster0">
+        <value>7.6</value>
+        <value>7.63</value>
+        <value>7.71</value>
+        <value>7.76</value>
+        <value>7.8</value>
+        <value>7.81</value>
+        <value>7.83</value>
+        <value>7.89</value>
+        <value>7.93</value>
+        <value>7.95</value>
+        <value>8.0</value>
+        <value>8.05</value>
+        <value>8.11</value>
+        <value>8.19</value>
+        <value>8.26</value>
+        <value>8.33</value>
+    </array>
+    <array name="cpu.active.cluster1">
+        <value>7.75</value>
+        <value>7.78</value>
+        <value>7.8</value>
+        <value>7.83</value>
+        <value>7.86</value>
+        <value>7.88</value>
+        <value>7.9</value>
+        <value>7.93</value>
+        <value>7.95</value>
+        <value>7.98</value>
+        <value>8.0</value>
+        <value>8.03</value>
+        <value>8.06</value>
+        <value>8.1</value>
+        <value>8.26</value>
+        <value>8.33</value>
+    </array>
+    <item name="cpu.idle">3.8</item>
+    <array name="memory.bandwidths">
+        <value>22.7</value>
+    </array>
+    <item name="battery.capacity">7500</item>
+    <item name="wifi.controller.idle">0</item>
+    <item name="wifi.controller.rx">0</item>
+    <item name="wifi.controller.tx">0</item>
+    <array name="wifi.controller.tx_levels" />
+    <item name="wifi.controller.voltage">0</item>
+    <array name="wifi.batchedscan">
+        <value>.0002</value>
+        <value>.002</value>
+        <value>.02</value>
+        <value>.2</value>
+        <value>2</value>
+    </array>
+    <item name="modem.controller.sleep">0</item>
+    <item name="modem.controller.idle">0</item>
+    <item name="modem.controller.rx">0</item>
+    <array name="modem.controller.tx">
+        <value>0</value>
+        <value>0</value>
+        <value>0</value>
+        <value>0</value>
+        <value>0</value>
+    </array>
+    <item name="modem.controller.voltage">0</item>
+    <array name="gps.signalqualitybased">
+        <value>0</value>
+        <value>0</value>
+    </array>
+    <item name="gps.voltage">0</item>
+</device>
