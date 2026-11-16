@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Panel and input settings from the exact TTA.43 product framework overlay. -->
+    <!-- Float literals round-trip the shipped 32-bit resource values. -->
+    <bool name="config_automatic_brightness_available">true</bool>
+    <integer-array name="config_autoBrightnessLevels">
+        <item>1</item>
+        <item>5</item>
+        <item>15</item>
+        <item>50</item>
+        <item>100</item>
+        <item>200</item>
+        <item>400</item>
+        <item>1000</item>
+        <item>2000</item>
+        <item>3000</item>
+        <item>10000</item>
+    </integer-array>
+    <array name="config_autoBrightnessDisplayValuesNits">
+        <item>1.22000003</item>
+        <item>2.62960005</item>
+        <item>15.0284004</item>
+        <item>32.7327995</item>
+        <item>71.1735001</item>
+        <item>151.524902</item>
+        <item>175.564499</item>
+        <item>226.724304</item>
+        <item>293.325592</item>
+        <item>325.9888</item>
+        <item>374.635895</item>
+        <item>431.025391</item>
+    </array>
+    <integer-array name="config_screenBrightnessBacklight">
+        <item>1</item>
+        <item>10</item>
+        <item>15</item>
+        <item>30</item>
+        <item>45</item>
+        <item>60</item>
+        <item>75</item>
+        <item>90</item>
+        <item>105</item>
+        <item>120</item>
+        <item>135</item>
+        <item>150</item>
+        <item>165</item>
+        <item>180</item>
+        <item>195</item>
+        <item>210</item>
+        <item>225</item>
+        <item>240</item>
+        <item>255</item>
+    </integer-array>
+    <array name="config_screenBrightnessNits">
+        <item>1.22000003</item>
+        <item>2.62960005</item>
+        <item>27.4272003</item>
+        <item>53.9552994</item>
+        <item>79.7826004</item>
+        <item>106.476601</item>
+        <item>132.518906</item>
+        <item>158.436295</item>
+        <item>184.128601</item>
+        <item>209.628998</item>
+        <item>235.272003</item>
+        <item>260.324097</item>
+        <item>285.128204</item>
+        <item>309.720612</item>
+        <item>334.122986</item>
+        <item>358.688904</item>
+        <item>382.609497</item>
+        <item>406.428894</item>
+        <item>431.025391</item>
+    </array>
+    <item name="config_screenBrightnessSettingMinimumFloat" format="float" type="dimen">0.0368812196</item>
+    <bool name="config_useDevInputEventForAudioJack">true</bool>
+</resources>

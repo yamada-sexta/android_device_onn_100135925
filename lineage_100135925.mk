@@ -13,6 +13,10 @@ PRODUCT_MODEL := 100135925
 # Measured stock density; native display timing remains in stock vendor/DTBO.
 PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
 
+# Retain the panel brightness curve and wired-headset input-event setting.
+# The OEM product overlay is replaced by this system-only GSI experiment.
+PRODUCT_PACKAGE_OVERLAYS += device/onn/100135925/overlay
+
 # Focused hardware init: offline charger entry point and stock SKU Wi-Fi default.
 PRODUCT_COPY_FILES += \
     device/onn/100135925/init/init.onn.charger.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.charger.rc \
