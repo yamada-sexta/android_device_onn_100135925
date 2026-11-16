@@ -52,6 +52,11 @@ uninstalled DRM VTS subtrees whose data dependencies require proprietary test
 prebuilts. All other selected Blueprint files and DRM HAL sources are preserved;
 the same source-selection check verifies the exact original interface files.
 
+The framework mixed selection also omits eight jointly isolated legacy
+multidex test directories. Product/debug, external source and build-registry
+consumer audits cover their ten uninstalled modules; all 816 other selected
+framework Blueprint files remain byte-identical.
+
 Inherited AVF declarations also require two sets of Microdroid guest inputs.
 The sync helper fetches project metadata first and prepares exact-file Git
 checkouts before its local checkout step. Each guest project keeps its original
