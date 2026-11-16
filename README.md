@@ -55,10 +55,32 @@ positive integer to change it. With the measured 12-CPU host and available RAM,
 the initial compilation uses `ONN_BUILD_JOBS=6 NINJA_HIGHMEM_NUM_JOBS=2
 scripts/build-framework.sh --stock-spl-compat` to limit memory-heavy jobs.
 
-The inherited compliance-GSI debug-policy setting currently emits an Android
-warning for this device-specific product name. It remains an explicit review
-item before an image build; successful dumpvars is not policy or boot proof.
+The inherited compliance-GSI debug-policy setting emits a warning for this
+device-specific product name. Source review shows it installs an extra
+userdebug platform CIL copy and enables a guarded search path requiring
+`INIT_FORCE_DEBUGGABLE=true` plus unlocked state. It does not itself select
+permissive SELinux. Keep it unchanged for this initial userdebug GSI experiment;
+revisit the compliance-only option for a native/release target. Compiled policy
+and enforcing runtime behavior still require validation; see
+`artifacts/debug-policy-review-20261116/record.json` in the project root.
 
 The adapter covers current Make product/board files; this device tree currently
 has no Android.bp. Adding device-local Soong modules will need explicit source
 discovery integration, without enabling traversal of every upstream symlink.
+
+After a compatibility image exists, run the read-only AVB/capacity gate:
+
+```sh
+uv run scripts/check-system-image.py \
+    --image workspace/lineageos/out-stock-spl/target/product/100135925/system.img \
+    --output artifacts/candidate-system-audit
+```
+
+This uses the pinned upstream sparse/AVB parser and real hashtree verification.
+It checks expanded size against the original-layout limit while preserving
+other extents, system-only descriptors, flags, OS and SPL. It requires the
+expected signed GSI algorithm by default. The unsigned stock control passed
+only with explicit `--expected-algorithm NONE`; that exception is not a
+candidate signing configuration. The tool writes evidence and a symlink only.
+Signing-key trust, live allocation/snapshots, FEC, image filesystem content,
+VINTF/policy, userdata rollback and boot/hardware behavior need separate checks.
