@@ -13,6 +13,10 @@ PRODUCT_MODEL := 100135925
 # Measured stock density; native display timing remains in stock vendor/DTBO.
 PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
 
+# Product defaults load after the inherited GSI system_ext debug defaults.
+# Keep ADB authentication enabled, including the locally keyed guest profile.
+PRODUCT_PRODUCT_PROPERTIES += ro.adb.secure=1
+
 # Retain panel/input settings, stock SystemUI doze and model power estimates.
 # The OEM product overlay is replaced by this system-only GSI experiment.
 PRODUCT_PACKAGE_OVERLAYS := device/onn/100135925/overlay $(PRODUCT_PACKAGE_OVERLAYS)
