@@ -435,7 +435,7 @@ index bc4a7a6..68663f7 100644
  #define FS_MGR_DOMNT_BUSY (-2)
  #define FS_MGR_DOMNT_SUCCESS 0
 diff --git a/init/builtins.cpp b/init/builtins.cpp
-index a95a4a3..3c5eb90 100644
+index a95a4a3..9963ccf 100644
 --- a/init/builtins.cpp
 +++ b/init/builtins.cpp
 @@ -633,19 +633,29 @@ static Result<void> do_mount_all(const BuiltinArguments& args) {
@@ -488,8 +488,8 @@ index a95a4a3..3c5eb90 100644
 +static Result<void> do_onn_dsu_wait_adb(const BuiltinArguments&) {
 +    struct stat info;
 +    if (getpid() != 1 || getuid() != 0 ||
-+        GetProperty("ro.gsid.image_running", "") != "1" ||
-+        GetProperty("ro.debuggable", "") != "1" || GetProperty("ro.adb.secure", "") != "1" ||
++        android::base::GetProperty("ro.gsid.image_running", "") != "1" ||
++        android::base::GetProperty("ro.debuggable", "") != "1" || android::base::GetProperty("ro.adb.secure", "") != "1" ||
 +        lstat("/metadata/gsi/dsu/onn-mount-probe-20261117c", &info) != 0 ||
 +        !S_ISDIR(info.st_mode) || info.st_uid != 0 || (info.st_mode & 07777) != 0755) {
 +        return Error() << "DSU diagnostic is not enabled";
