@@ -1,0 +1,2 @@
+# Temporary source-built early daemon uses the standard authenticated ADB domain.
+/system/bin/adbd-onn-early u:object_r:adbd_exec:s0

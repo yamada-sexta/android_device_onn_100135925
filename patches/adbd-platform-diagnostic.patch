@@ -1,0 +1,171 @@
+diff --git a/Android.bp b/Android.bp
+index 2b37c02..26375f7 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -354,6 +354,7 @@ cc_library {
+     ],
+ 
+     apex_available: [
++        "//apex_available:platform",
+         "com.android.adbd",
+         "test_com.android.adbd",
+     ],
+@@ -669,7 +670,7 @@ cc_library {
+     defaults: ["adbd_defaults", "host_adbd_supported"],
+     recovery_available: true,
+     min_sdk_version: "30",
+-    apex_available: ["com.android.adbd"],
++    apex_available: ["//apex_available:platform", "com.android.adbd"],
+ 
+     // avoid getting duplicate symbol of android::build::getbuildnumber().
+     use_version_lib: false,
+@@ -1086,3 +1087,70 @@ filegroup {
+         "aidl/android/adbroot/IADBRootService.aidl",
+     ],
+ }
++
++// Temporary authenticated DSU daemon before normal APEX activation.
++cc_binary {
++    name: "adbd_onn_early",
++    host_supported: false,
++    stem: "adbd-onn-early",
++    defaults: ["adbd_defaults", "libadbd_binary_dependencies"],
++    recovery_available: false,
++    min_sdk_version: "30",
++    apex_available: ["//apex_available:platform"],
++
++    exclude_static_libs: ["libadb_pairing_connection"],
++
++    srcs: [
++        "daemon/main.cpp",
++    ],
++
++    cflags: [
++        "-D_GNU_SOURCE",
++        "-Wno-deprecated-declarations",
++    ],
++
++    strip: {
++        keep_symbols: true,
++    },
++
++    static_libs: [
++        "libadb_protos",
++        "libadbd",
++        "libadbd_services",
++        "libasyncio",
++        "libcap",
++        "liblz4",
++        "libminijail",
++        "libssl",
++    ],
++
++    shared_libs: [
++        "libadbd_auth",
++        "libadb_pairing_connection_onn_early",
++        "libadb_pairing_auth_onn_early",
++    ],
++
++    target: {
++        android: {
++            shared_libs: [
++                "libbinder_ndk",
++            ],
++
++            static_libs: [
++                "adbroot_aidl_interface-ndk",
++            ],
++        },
++
++        recovery: {
++            exclude_shared_libs: [
++                "libadb_pairing_auth",
++                "libadb_pairing_connection",
++                "libbinder_ndk",
++            ],
++
++            exclude_static_libs: [
++                "adbroot_aidl_interface-ndk",
++            ],
++        }
++    },
++}
+diff --git a/crypto/Android.bp b/crypto/Android.bp
+index 9628348..b444e95 100644
+--- a/crypto/Android.bp
++++ b/crypto/Android.bp
+@@ -71,6 +71,7 @@ cc_library {
+ 
+     min_sdk_version: "30",
+     apex_available: [
++        "//apex_available:platform",
+         "com.android.adbd",
+         "test_com.android.adbd",
+     ],
+diff --git a/pairing_auth/Android.bp b/pairing_auth/Android.bp
+index 1d6dd98..f9e52a0 100644
+--- a/pairing_auth/Android.bp
++++ b/pairing_auth/Android.bp
+@@ -91,3 +91,13 @@ cc_library_static {
+         "//apex_available:platform",
+     ],
+ }
++
++// Private bootstrap implementation; original single-APEX stubs remain untouched.
++cc_library_shared {
++    name: "libadb_pairing_auth_onn_early",
++    host_supported: false,
++    stem: "libadb_pairing_auth",
++    defaults: ["libadb_pairing_auth_defaults"],
++    min_sdk_version: "30",
++    apex_available: ["//apex_available:platform"],
++}
+diff --git a/pairing_connection/Android.bp b/pairing_connection/Android.bp
+index 2b33bee..d193f98 100644
+--- a/pairing_connection/Android.bp
++++ b/pairing_connection/Android.bp
+@@ -196,3 +196,20 @@ cc_library_static {
+         "libadb_protos_static",
+     ],
+ }
++
++// Same source/ABI as the APEX provider, installed only by the diagnostic product.
++cc_library_shared {
++    name: "libadb_pairing_connection_onn_early",
++    host_supported: false,
++    stem: "libadb_pairing_connection",
++    defaults: ["libadb_pairing_connection_defaults"],
++    min_sdk_version: "30",
++    apex_available: ["//apex_available:platform"],
++    exclude_shared_libs: ["libadb_pairing_auth"],
++    shared_libs: ["libadb_pairing_auth_onn_early"],
++    static_libs: [
++        "libadb_protos",
++        "libadb_tls_connection",
++        "libprotobuf-cpp-lite",
++    ],
++}
+diff --git a/proto/Android.bp b/proto/Android.bp
+index 383e4a7..364108c 100644
+--- a/proto/Android.bp
++++ b/proto/Android.bp
+@@ -67,6 +67,7 @@ cc_library {
+ 
+     min_sdk_version: "30",
+     apex_available: [
++        "//apex_available:platform",
+         "com.android.adbd",
+         "test_com.android.adbd",
+     ],
+diff --git a/tls/Android.bp b/tls/Android.bp
+index b45fc8d..df5cbd3 100644
+--- a/tls/Android.bp
++++ b/tls/Android.bp
+@@ -66,6 +66,7 @@ cc_library {
+ 
+     min_sdk_version: "30",
+     apex_available: [
++        "//apex_available:platform",
+         "com.android.adbd",
+         "test_com.android.adbd",
+     ],

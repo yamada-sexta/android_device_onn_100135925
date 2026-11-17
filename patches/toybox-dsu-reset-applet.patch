@@ -1,0 +1,89 @@
+diff --git a/Android.bp b/Android.bp
+index 590410c..eb87914 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -199,6 +199,7 @@ device_srcs = [
+     "toys/other/printenv.c",
+     "toys/other/pwdx.c",
+     "toys/other/readelf.c",
++    "toys/other/reboot.c",
+     "toys/other/rev.c",
+     "toys/other/rmmod.c",
+     "toys/other/rtcwake.c",
+diff --git a/android/device/generated/config.h b/android/device/generated/config.h
+index 903901e..2b9de54 100644
+--- a/android/device/generated/config.h
++++ b/android/device/generated/config.h
+@@ -470,8 +470,8 @@
+ #define USE_READLINK(...) __VA_ARGS__
+ #define CFG_REALPATH 1
+ #define USE_REALPATH(...) __VA_ARGS__
+-#define CFG_REBOOT 0
+-#define USE_REBOOT(...)
++#define CFG_REBOOT 1
++#define USE_REBOOT(...) __VA_ARGS__
+ #define CFG_RENICE 1
+ #define USE_RENICE(...) __VA_ARGS__
+ #define CFG_RESET 0
+diff --git a/android/device/generated/flags.h b/android/device/generated/flags.h
+index 1bf39ce..df795db 100644
+--- a/android/device/generated/flags.h
++++ b/android/device/generated/flags.h
+@@ -2667,7 +2667,7 @@
+ #undef FLAG_relative_base
+ #endif
+ 
+-// reboot   d:fn
++// reboot d:fn d:fn
+ #undef OPTSTR_reboot
+ #define OPTSTR_reboot "d:fn"
+ #ifdef CLEANUP_reboot
+@@ -6381,9 +6381,9 @@
+ #ifndef TT
+ #define TT this.reboot
+ #endif
+-#define FLAG_n (FORCED_FLAG<<0)
+-#define FLAG_f (FORCED_FLAG<<1)
+-#define FLAG_d (FORCED_FLAG<<2)
++#define FLAG_n (1LL<<0)
++#define FLAG_f (1LL<<1)
++#define FLAG_d (1LL<<2)
+ #endif
+ 
+ #ifdef FOR_renice
+diff --git a/android/device/generated/globals.h b/android/device/generated/globals.h
+index c72c29b..a138d34 100644
+--- a/android/device/generated/globals.h
++++ b/android/device/generated/globals.h
+@@ -226,6 +226,10 @@ struct realpath_data {
+   char *R, *relative_base;
+ };
+ 
++struct reboot_data {
++  char *d;
++};
++
+ struct rtcwake_data {
+   long t, s;
+   char *m, *d;
+@@ -840,6 +844,7 @@ extern union global_union {
+ 	struct nsenter_data nsenter;
+ 	struct readelf_data readelf;
+ 	struct realpath_data realpath;
++	struct reboot_data reboot;
+ 	struct rtcwake_data rtcwake;
+ 	struct setfattr_data setfattr;
+ 	struct setsid_data setsid;
+diff --git a/config-device b/config-device
+index cae98bf..990cc48 100644
+--- a/config-device
++++ b/config-device
+@@ -249,7 +249,7 @@ CONFIG_PWD=y
+ CONFIG_READELF=y
+ CONFIG_READLINK=y
+ CONFIG_REALPATH=y
+-# CONFIG_REBOOT is not set
++CONFIG_REBOOT=y
+ CONFIG_RENICE=y
+ # CONFIG_RESET is not set
+ CONFIG_RESTORECON=y

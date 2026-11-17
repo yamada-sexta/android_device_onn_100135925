@@ -1,0 +1,515 @@
+diff --git a/fs_mgr/fs_mgr.cpp b/fs_mgr/fs_mgr.cpp
+index 92a9bbe..45ef41f 100644
+--- a/fs_mgr/fs_mgr.cpp
++++ b/fs_mgr/fs_mgr.cpp
+@@ -35,6 +35,7 @@
+ #include <time.h>
+ #include <unistd.h>
+ 
++#include <algorithm>
+ #include <array>
+ #include <chrono>
+ #include <functional>
+@@ -43,6 +44,7 @@
+ #include <string>
+ #include <string_view>
+ #include <thread>
++#include <type_traits>
+ #include <utility>
+ #include <vector>
+ 
+@@ -116,6 +118,55 @@ using namespace android::fs_mgr;
+ 
+ using namespace std::literals;
+ 
++static thread_local unsigned onn_mount_pass = 0;
++
++// Temporary DSU-only PID1 mount diagnostics; no arguments, keys or properties are persisted.
++void fs_mgr_onn_dsu_probe(const char* stage, const char* state, bool active, unsigned pass) {
++    const int saved_errno = errno;
++    [&] {
++        if (!active || getpid() != 1 || stage == nullptr || state == nullptr ||
++            pass > 3 || (pass == 3 && strcmp(stage, "pass-overflow")) ||
++            android::base::GetProperty("ro.gsid.image_running", "") != "1") return;
++        const size_t length = strlen(stage);
++        if (length == 0 || length > 64 || (strcmp(state, "before") && strcmp(state, "returned"))) return;
++        for (size_t i = 0; i < length; ++i) {
++            if (!((stage[i] >= 'a' && stage[i] <= 'z') || stage[i] == '-')) return;
++        }
++        unique_fd directory(TEMP_FAILURE_RETRY(open(
++                "/metadata/gsi/dsu/onn-mount-probe-20261117c",
++                O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)));
++        struct stat info;
++        if (directory.get() < 0 || fstat(directory.get(), &info) != 0 || !S_ISDIR(info.st_mode) ||
++            info.st_uid != getuid() || (info.st_mode & 07777) != 0755) return;
++        std::string name = std::string(stage) + ".p" + std::to_string(pass) + "." + state;
++        unique_fd marker(TEMP_FAILURE_RETRY(openat(directory.get(), name.c_str(),
++                O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600)));
++        if (marker.get() < 0 || TEMP_FAILURE_RETRY(write(marker.get(), "1\n", 2)) != 2 ||
++            TEMP_FAILURE_RETRY(fsync(marker.get())) != 0) return;
++        if (TEMP_FAILURE_RETRY(fsync(directory.get())) != 0) return;
++        // Persist the RC-created directory entry too. All descriptors are nofollow.
++        unique_fd parent(TEMP_FAILURE_RETRY(open("/metadata/gsi/dsu",
++                O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)));
++        if (parent.get() >= 0 && TEMP_FAILURE_RETRY(fsync(parent.get())) != 0) return;
++    }();
++    errno = saved_errno;
++}
++
++// Preserve original return values and errno, including disabled/failed diagnostics.
++template <typename Function>
++static auto OnnDsuMountCall(const char* stage, bool active, const Function& function) {
++    if (!active) return function();
++    fs_mgr_onn_dsu_probe(stage, "before", active, onn_mount_pass);
++    if constexpr (std::is_void_v<decltype(function())>) {
++        function();
++        fs_mgr_onn_dsu_probe(stage, "returned", active, onn_mount_pass);
++    } else {
++        auto result = function();
++        fs_mgr_onn_dsu_probe(stage, "returned", active, onn_mount_pass);
++        return result;
++    }
++}
++
+ // record fs stat
+ enum FsStatFlags {
+     FS_STAT_IS_EXT4 = 0x0001,
+@@ -188,7 +239,7 @@ static bool umount_retry(const std::string& mount_point) {
+ }
+ 
+ static void check_fs(const std::string& blk_device, const std::string& fs_type,
+-                     const std::string& target, int* fs_stat) {
++                     const std::string& target, int* fs_stat, bool probe = false, bool retry = false) {
+     int status;
+     int ret;
+     long tmpmnt_flags = MS_NOATIME | MS_NOEXEC | MS_NOSUID;
+@@ -222,13 +273,15 @@ static void check_fs(const std::string& blk_device, const std::string& fs_type,
+                 // This option is only valid with ext4
+                 tmpmnt_opts += ",nomblk_io_submit";
+             }
+-            ret = mount(blk_device.c_str(), target.c_str(), fs_type.c_str(), tmpmnt_flags,
+-                        tmpmnt_opts.c_str());
++            ret = OnnDsuMountCall(retry ? "retry-check-mount" : "check-mount", probe, [&] {
++                return mount(blk_device.c_str(), target.c_str(), fs_type.c_str(), tmpmnt_flags,
++                             tmpmnt_opts.c_str());
++            });
+             PINFO << __FUNCTION__ << "(): mount(" << blk_device << "," << target << "," << fs_type
+                   << ")=" << ret;
+             if (ret) {
+                 *fs_stat |= FS_STAT_RO_MOUNT_FAILED;
+-            } else if (!umount_retry(target)) {
++            } else if (!OnnDsuMountCall(retry ? "retry-check-unmount" : "check-unmount", probe, [&] { return umount_retry(target); })) {
+                 // boot may fail but continue and leave it to later stage for now.
+                 PERROR << __FUNCTION__ << "(): umount(" << target << ") timed out";
+                 *fs_stat |= FS_STAT_RO_UNMOUNT_FAILED;
+@@ -244,6 +297,7 @@ static void check_fs(const std::string& blk_device, const std::string& fs_type,
+                   << " (executable not in system image)";
+         } else {
+             LINFO << "Running " << E2FSCK_BIN << " on " << realpath(blk_device);
++            fs_mgr_onn_dsu_probe(retry ? "retry-echeck" : "echeck", "before", probe, onn_mount_pass);
+             if (should_force_check(*fs_stat)) {
+                 ret = logwrap_fork_execvp(ARRAY_SIZE(e2fsck_forced_argv), e2fsck_forced_argv,
+                                           &status, false, LOG_KLOG | LOG_FILE, false,
+@@ -253,6 +307,7 @@ static void check_fs(const std::string& blk_device, const std::string& fs_type,
+                                           LOG_KLOG | LOG_FILE, false, FSCK_LOG_FILE);
+             }
+ 
++            fs_mgr_onn_dsu_probe(retry ? "retry-echeck" : "echeck", "returned", probe, onn_mount_pass);
+             if (ret < 0) {
+                 /* No need to check for error in fork, we can't really handle it now */
+                 LERROR << "Failed trying to run " << E2FSCK_BIN;
+@@ -736,7 +791,7 @@ static bool check_if_preventative_fsck_needed(const FstabEntry& entry) {
+ // the fstab record.
+ //
+ static int prepare_fs_for_mount(const std::string& blk_device, const FstabEntry& entry,
+-                                const std::string& alt_mount_point = "") {
++                                const std::string& alt_mount_point = "", bool probe = false) {
+     auto& mount_point = alt_mount_point.empty() ? entry.mount_point : alt_mount_point;
+     // We need this because sometimes we have legacy symlinks that are
+     // lingering around and need cleaning up.
+@@ -756,7 +811,7 @@ static int prepare_fs_for_mount(const std::string& blk_device, const FstabEntry&
+     if (is_extfs(entry.fs_type)) {
+         struct ext4_super_block sb;
+ 
+-        if (read_ext4_superblock(blk_device, &sb, &fs_stat)) {
++        if (OnnDsuMountCall("read-super", probe, [&] { return read_ext4_superblock(blk_device, &sb, &fs_stat); })) {
+             if ((sb.s_feature_incompat & EXT4_FEATURE_INCOMPAT_RECOVER) != 0 ||
+                 (sb.s_state & EXT4_VALID_FS) == 0) {
+                 LINFO << "Filesystem on " << blk_device << " was not cleanly shutdown; "
+@@ -766,7 +821,7 @@ static int prepare_fs_for_mount(const std::string& blk_device, const FstabEntry&
+             }
+ 
+             // Note: quotas should be enabled before running fsck.
+-            tune_quota(blk_device, entry, &sb, &fs_stat);
++            OnnDsuMountCall("tune-quota", probe, [&] { tune_quota(blk_device, entry, &sb, &fs_stat); });
+         } else {
+             return fs_stat;
+         }
+@@ -778,7 +833,7 @@ static int prepare_fs_for_mount(const std::string& blk_device, const FstabEntry&
+ 
+     if (check_if_preventative_fsck_needed(entry) || entry.fs_mgr_flags.check ||
+         (fs_stat & (FS_STAT_UNCLEAN_SHUTDOWN | FS_STAT_QUOTA_ENABLED))) {
+-        check_fs(blk_device, entry.fs_type, mount_point, &fs_stat);
++        check_fs(blk_device, entry.fs_type, mount_point, &fs_stat, probe);
+     }
+ 
+     if (is_extfs(entry.fs_type) &&
+@@ -786,12 +841,12 @@ static int prepare_fs_for_mount(const std::string& blk_device, const FstabEntry&
+          entry.fs_mgr_flags.fs_verity || entry.fs_mgr_flags.ext_meta_csum)) {
+         struct ext4_super_block sb;
+ 
+-        if (read_ext4_superblock(blk_device, &sb, &fs_stat)) {
+-            tune_reserved_size(blk_device, entry, &sb, &fs_stat);
+-            tune_encrypt(blk_device, entry, &sb, &fs_stat);
+-            tune_verity(blk_device, entry, &sb, &fs_stat);
+-            tune_casefold(blk_device, entry, &sb, &fs_stat);
+-            tune_metadata_csum(blk_device, entry, &sb, &fs_stat);
++        if (OnnDsuMountCall("read-super-tune", probe, [&] { return read_ext4_superblock(blk_device, &sb, &fs_stat); })) {
++            OnnDsuMountCall("tune-reserved-size", probe, [&] { tune_reserved_size(blk_device, entry, &sb, &fs_stat); });
++            OnnDsuMountCall("tune-encrypt", probe, [&] { tune_encrypt(blk_device, entry, &sb, &fs_stat); });
++            OnnDsuMountCall("tune-verity", probe, [&] { tune_verity(blk_device, entry, &sb, &fs_stat); });
++            OnnDsuMountCall("tune-casefold", probe, [&] { tune_casefold(blk_device, entry, &sb, &fs_stat); });
++            OnnDsuMountCall("tune-metadata-csum", probe, [&] { tune_metadata_csum(blk_device, entry, &sb, &fs_stat); });
+         }
+     }
+ 
+@@ -935,7 +990,8 @@ static bool should_use_metadata_encryption(const FstabEntry& entry) {
+ // attempted_idx: On return, will indicate which fstab entry
+ //     succeeded. In case of failure, it will be the start_idx.
+ // Sets errno to match the 1st mount failure on failure.
+-static bool mount_with_alternatives(Fstab& fstab, int start_idx, int* end_idx, int* attempted_idx) {
++static bool mount_with_alternatives(Fstab& fstab, int start_idx, int* end_idx, int* attempted_idx,
++                                    bool probe = false) {
+     unsigned long i;
+     int mount_errno = 0;
+     bool mounted = false;
+@@ -962,7 +1018,9 @@ static bool mount_with_alternatives(Fstab& fstab, int start_idx, int* end_idx, i
+             fstab[i].blk_device = fstab[start_idx].blk_device;
+         }
+ 
+-        int fs_stat = prepare_fs_for_mount(fstab[i].blk_device, fstab[i]);
++        int fs_stat = OnnDsuMountCall("prepare", probe, [&] {
++            return prepare_fs_for_mount(fstab[i].blk_device, fstab[i], "", probe);
++        });
+         if (fs_stat & FS_STAT_INVALID_MAGIC) {
+             LERROR << __FUNCTION__
+                    << "(): skipping mount due to invalid magic, mountpoint=" << fstab[i].mount_point
+@@ -981,7 +1039,9 @@ static bool mount_with_alternatives(Fstab& fstab, int start_idx, int* end_idx, i
+                          "encryption, we will mount it as read-only first";
+         }
+         while (retry_count-- > 0) {
+-            if (!__mount(fstab[i].blk_device, fstab[i].mount_point, fstab[i], read_only)) {
++            if (!OnnDsuMountCall(retry_count == 1 ? "mount-first" : "mount-retry", probe, [&] {
++                    return __mount(fstab[i].blk_device, fstab[i].mount_point, fstab[i], read_only);
++                })) {
+                 *attempted_idx = i;
+                 mounted = true;
+                 if (i != start_idx) {
+@@ -1000,7 +1060,7 @@ static bool mount_with_alternatives(Fstab& fstab, int start_idx, int* end_idx, i
+                     mount_errno = errno;
+                 }
+                 // retry after fsck
+-                check_fs(fstab[i].blk_device, fstab[i].fs_type, fstab[i].mount_point, &fs_stat);
++                check_fs(fstab[i].blk_device, fstab[i].fs_type, fstab[i].mount_point, &fs_stat, probe, true);
+             }
+         }
+         log_fs_stat(fstab[i].blk_device, fs_stat);
+@@ -1148,31 +1208,35 @@ class CheckpointManager {
+           metadata_encrypted_(metadata_encrypted),
+           needs_encrypt_(needs_encrypt) {}
+ 
+-    bool NeedsCheckpoint() {
++    bool NeedsCheckpoint(bool probe = false) {
+         if (needs_checkpoint_ != UNKNOWN) {
+             return needs_checkpoint_ == YES;
+         }
+-        if (!call_vdc({"checkpoint", "needsCheckpoint"}, &needs_checkpoint_)) {
++        if (!OnnDsuMountCall("checkpoint-needs", probe, [&] {
++                    return call_vdc({"checkpoint", "needsCheckpoint"}, &needs_checkpoint_);
++                })) {
+             LERROR << "Failed to find if checkpointing is needed. Assuming no.";
+             needs_checkpoint_ = NO;
+         }
+         return needs_checkpoint_ == YES;
+     }
+ 
+-    bool Update(FstabEntry* entry, const std::string& block_device = std::string()) {
++    bool Update(FstabEntry* entry, const std::string& block_device = std::string(), bool probe = false) {
+         if (!SupportsCheckpoint(entry)) {
+             return true;
+         }
+ 
+         if (entry->fs_mgr_flags.checkpoint_blk && !metadata_encrypted_) {
+-            call_vdc({"checkpoint", "restoreCheckpoint", entry->blk_device}, nullptr);
++            OnnDsuMountCall("checkpoint-restore", probe, [&] {
++                return call_vdc({"checkpoint", "restoreCheckpoint", entry->blk_device}, nullptr);
++            });
+         }
+ 
+-        if (!NeedsCheckpoint()) {
++        if (!NeedsCheckpoint(probe)) {
+             return true;
+         }
+ 
+-        if (!UpdateCheckpointPartition(entry, block_device)) {
++        if (!OnnDsuMountCall("checkpoint-map", probe, [&] { return UpdateCheckpointPartition(entry, block_device); })) {
+             LERROR << "Could not set up checkpoint partition, skipping!";
+             return false;
+         }
+@@ -1432,6 +1496,7 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+     bool wiped = false;
+ 
+     bool userdata_mounted = false;
++    unsigned probe_pass = 0;
+     if (fstab->empty()) {
+         return {FS_MGR_MNTALL_FAIL, userdata_mounted};
+     }
+@@ -1480,6 +1545,14 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+             continue;
+         }
+ 
++        const bool probe_target = mount_mode == MOUNT_MODE_LATE && current_entry.mount_point == "/data";
++        if (probe_target) {
++            probe_pass = std::min(probe_pass + 1, 3u);
++            onn_mount_pass = probe_pass;
++            if (probe_pass == 3) fs_mgr_onn_dsu_probe("pass-overflow", "before", true, 3);
++        }
++        const bool probe = probe_target && probe_pass <= 2;
++
+         // Translate LABEL= file system labels into block devices.
+         if (is_extfs(current_entry.fs_type)) {
+             if (!TranslateExtLabels(&current_entry)) {
+@@ -1489,19 +1562,19 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+         }
+ 
+         if (current_entry.fs_mgr_flags.logical) {
+-            if (!fs_mgr_update_logical_partition(&current_entry)) {
++            if (!OnnDsuMountCall("logical-map", probe, [&] { return fs_mgr_update_logical_partition(&current_entry); })) {
+                 LERROR << "Could not set up logical partition, skipping!";
+                 continue;
+             }
+         }
+ 
+-        WrapUserdataIfNeeded(&current_entry);
++        OnnDsuMountCall("wrap-data", probe, [&] { WrapUserdataIfNeeded(&current_entry); });
+ 
+-        if (!checkpoint_manager.Update(&current_entry)) {
++        if (!OnnDsuMountCall("checkpoint-update", probe, [&] { return checkpoint_manager.Update(&current_entry, "", probe); })) {
+             continue;
+         }
+ 
+-        if (current_entry.fs_mgr_flags.wait && !WaitForFile(current_entry.blk_device, 20s)) {
++        if (current_entry.fs_mgr_flags.wait && !OnnDsuMountCall("device-wait", probe, [&] { return WaitForFile(current_entry.blk_device, 20s); })) {
+             LERROR << "Skipping '" << current_entry.blk_device << "' during mount_all";
+             continue;
+         }
+@@ -1511,7 +1584,7 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+                 avb_handle = AvbHandle::Open();
+                 if (!avb_handle) {
+                     LERROR << "Failed to open AvbHandle";
+-                    set_type_property(encryptable);
++                    OnnDsuMountCall("crypto-type", probe, [&] { set_type_property(encryptable); });
+                     return {FS_MGR_MNTALL_FAIL, userdata_mounted};
+                 }
+             }
+@@ -1535,14 +1608,16 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+         int top_idx = i;
+         int attempted_idx = -1;
+ 
+-        bool mret = mount_with_alternatives(*fstab, i, &last_idx_inspected, &attempted_idx);
++        bool mret = OnnDsuMountCall("mount-alternatives", probe, [&] {
++            return mount_with_alternatives(*fstab, i, &last_idx_inspected, &attempted_idx, probe);
++        });
+         auto& attempted_entry = (*fstab)[attempted_idx];
+         i = last_idx_inspected;
+         int mount_errno = errno;
+ 
+         // Handle success and deal with encryptability.
+         if (mret) {
+-            int status = handle_encryptable(attempted_entry);
++            int status = OnnDsuMountCall("handle-encryptable", probe, [&] { return handle_encryptable(attempted_entry); });
+ 
+             if (status == FS_MGR_MNTALL_FAIL) {
+                 // Fatal error - no point continuing.
+@@ -1557,12 +1632,12 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+                 encryptable = status;
+                 if (status == FS_MGR_MNTALL_DEV_NEEDS_METADATA_ENCRYPTION) {
+                     fs_mgr_set_blk_ro(attempted_entry.blk_device, false);
+-                    if (!call_vdc({"cryptfs", "encryptFstab", attempted_entry.blk_device,
++                    if (!OnnDsuMountCall("crypto-inplace", probe, [&] { return call_vdc({"cryptfs", "encryptFstab", attempted_entry.blk_device,
+                                    attempted_entry.mount_point, wiped ? "true" : "false",
+                                    attempted_entry.fs_type, attempted_entry.zoned_device},
+-                                  nullptr)) {
++                                  nullptr); })) {
+                         LERROR << "Encryption failed";
+-                        set_type_property(encryptable);
++                        OnnDsuMountCall("crypto-type", probe, [&] { set_type_property(encryptable); });
+                         return {FS_MGR_MNTALL_FAIL, userdata_mounted};
+                     }
+                 }
+@@ -1572,14 +1647,14 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+                 userdata_mounted = true;
+             }
+ 
+-            MountOverlayfs(attempted_entry, &scratch_can_be_mounted);
++            OnnDsuMountCall("mount-overlay", probe, [&] { MountOverlayfs(attempted_entry, &scratch_can_be_mounted); });
+ 
+             // Success!  Go get the next one.
+             continue;
+         }
+ 
+         // Mounting failed, understand why and retry.
+-        wiped = partition_wiped(current_entry.blk_device.c_str());
++        wiped = OnnDsuMountCall("wiped-check", probe, [&] { return partition_wiped(current_entry.blk_device.c_str()); });
+         if (mount_errno != EBUSY && mount_errno != EACCES &&
+             current_entry.fs_mgr_flags.formattable && wiped) {
+             // current_entry and attempted_entry point at the same partition, but sometimes
+@@ -1589,7 +1664,7 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+                    << " is wiped and " << current_entry.mount_point << " " << current_entry.fs_type
+                    << " is formattable. Format it.";
+ 
+-            checkpoint_manager.Revert(&current_entry);
++            OnnDsuMountCall("checkpoint-revert", probe, [&] { return checkpoint_manager.Revert(&current_entry); });
+ 
+             // EncryptInplace will be used when vdc gives an error or needs to format partitions
+             // other than /data
+@@ -1598,12 +1673,12 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+ 
+                 // vdc->Format requires "ro.crypto.type" to set an encryption flag
+                 encryptable = FS_MGR_MNTALL_DEV_IS_METADATA_ENCRYPTED;
+-                set_type_property(encryptable);
++                OnnDsuMountCall("crypto-type", probe, [&] { set_type_property(encryptable); });
+ 
+-                if (!call_vdc({"cryptfs", "encryptFstab", current_entry.blk_device,
++                if (!OnnDsuMountCall("crypto-format", probe, [&] { return call_vdc({"cryptfs", "encryptFstab", current_entry.blk_device,
+                                current_entry.mount_point, "true" /* shouldFormat */,
+                                current_entry.fs_type, current_entry.zoned_device},
+-                              nullptr)) {
++                              nullptr); })) {
+                     LERROR << "Encryption failed";
+                 } else {
+                     userdata_mounted = true;
+@@ -1611,7 +1686,7 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+                 }
+             }
+ 
+-            if (fs_mgr_do_format(current_entry) == 0) {
++            if (OnnDsuMountCall("plain-format", probe, [&] { return fs_mgr_do_format(current_entry); }) == 0) {
+                 // Let's replay the mount actions.
+                 i = top_idx - 1;
+                 continue;
+@@ -1626,9 +1701,9 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+         // mount(2) returned an error, handle the encryptable/formattable case.
+         if (mount_errno != EBUSY && mount_errno != EACCES &&
+             should_use_metadata_encryption(attempted_entry)) {
+-            if (!call_vdc({"cryptfs", "mountFstab", attempted_entry.blk_device,
++            if (!OnnDsuMountCall("crypto-mount", probe, [&] { return call_vdc({"cryptfs", "mountFstab", attempted_entry.blk_device,
+                            attempted_entry.mount_point, attempted_entry.zoned_device},
+-                          nullptr)) {
++                          nullptr); })) {
+                 ++error_count;
+             } else if (current_entry.mount_point == "/data") {
+                 userdata_mounted = true;
+@@ -1656,7 +1731,8 @@ MountAllResult fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+         }
+     }
+ 
+-    set_type_property(encryptable);
++    OnnDsuMountCall("crypto-type-final", mount_mode == MOUNT_MODE_LATE && probe_pass > 0 && probe_pass <= 2,
++                   [&] { set_type_property(encryptable); });
+ 
+     if (error_count) {
+         return {FS_MGR_MNTALL_FAIL, userdata_mounted};
+diff --git a/fs_mgr/include/fs_mgr.h b/fs_mgr/include/fs_mgr.h
+index bc4a7a6..68663f7 100644
+--- a/fs_mgr/include/fs_mgr.h
++++ b/fs_mgr/include/fs_mgr.h
+@@ -82,6 +82,9 @@ struct HashtreeInfo {
+ // of userdata remount during userspace reboot.
+ MountAllResult fs_mgr_mount_all(android::fs_mgr::Fstab* fstab, int mount_mode);
+ 
++// Temporary opt-in DSU PID1 diagnostic; never persists command arguments.
++void fs_mgr_onn_dsu_probe(const char* stage, const char* state, bool active, unsigned pass = 0);
++
+ #define FS_MGR_DOMNT_FAILED (-1)
+ #define FS_MGR_DOMNT_BUSY (-2)
+ #define FS_MGR_DOMNT_SUCCESS 0
+diff --git a/init/builtins.cpp b/init/builtins.cpp
+index a95a4a3..3c5eb90 100644
+--- a/init/builtins.cpp
++++ b/init/builtins.cpp
+@@ -633,19 +633,29 @@ static Result<void> do_mount_all(const BuiltinArguments& args) {
+     std::string prop_name = "ro.boottime.init.mount_all."s + prop_post_fix;
+     android::base::Timer t;
+ 
++    const bool onn_probe = mount_all->mode == MOUNT_MODE_LATE &&
++                           mount_all->fstab_path == "/vendor/etc/fstab.mt6768";
++    fs_mgr_onn_dsu_probe("fstab", "before", onn_probe);
+     Fstab fstab;
+     if (mount_all->fstab_path.empty()) {
+         if (!ReadDefaultFstab(&fstab)) {
+             return Error() << "Could not read default fstab";
+         }
+     } else {
+-        if (!ReadFstabFromFile(mount_all->fstab_path, &fstab)) {
++        const bool read_ok = ReadFstabFromFile(mount_all->fstab_path, &fstab);
++        fs_mgr_onn_dsu_probe("fstab", "returned", onn_probe);
++        if (!read_ok) {
+             return Error() << "Could not read fstab";
+         }
+     }
+ 
++    // The default-fstab branch is not selected by this exact-path probe.
++    fs_mgr_onn_dsu_probe("mount-all", "before", onn_probe);
+     auto mount_fstab_result = fs_mgr_mount_all(&fstab, mount_all->mode);
++    fs_mgr_onn_dsu_probe("mount-all", "returned", onn_probe);
++    fs_mgr_onn_dsu_probe("timing-property", "before", onn_probe);
+     SetProperty(prop_name, std::to_string(t.duration().count()));
++    fs_mgr_onn_dsu_probe("timing-property", "returned", onn_probe);
+ 
+     if (mount_all->import_rc) {
+         import_late(mount_all->rc_paths);
+@@ -663,7 +673,9 @@ static Result<void> do_mount_all(const BuiltinArguments& args) {
+     if (queue_event) {
+         /* queue_fs_event will queue event based on mount_fstab return code
+          * and return processed return code*/
++        fs_mgr_onn_dsu_probe("queue-fs-event", "before", onn_probe);
+         auto queue_fs_result = queue_fs_event(mount_fstab_result.code);
++        fs_mgr_onn_dsu_probe("queue-fs-event", "returned", onn_probe);
+         if (!queue_fs_result.ok()) {
+             return Error() << "queue_fs_event() failed: " << queue_fs_result.error();
+         }
+@@ -1111,6 +1123,25 @@ static Result<void> do_wait(const BuiltinArguments& args) {
+     return {};
+ }
+ 
++// Temporary DSU diagnostic: property-trigger actions cannot run before late-fs.
++// Bound this opt-in wait so an unavailable debugger never replaces the mount stall.
++static Result<void> do_onn_dsu_wait_adb(const BuiltinArguments&) {
++    struct stat info;
++    if (getpid() != 1 || getuid() != 0 ||
++        GetProperty("ro.gsid.image_running", "") != "1" ||
++        GetProperty("ro.debuggable", "") != "1" || GetProperty("ro.adb.secure", "") != "1" ||
++        lstat("/metadata/gsi/dsu/onn-mount-probe-20261117c", &info) != 0 ||
++        !S_ISDIR(info.st_mode) || info.st_uid != 0 || (info.st_mode & 07777) != 0755) {
++        return Error() << "DSU diagnostic is not enabled";
++    }
++    fs_mgr_onn_dsu_probe("early-adb-wait", "before", true);
++    const bool ready = android::base::WaitForProperty("sys.usb.ffs.ready", "1", 10s);
++    fs_mgr_onn_dsu_probe("early-adb-wait", "returned", true);
++    fs_mgr_onn_dsu_probe(ready ? "early-adb-ready" : "early-adb-timeout", "returned", true);
++    if (!ready) return Error() << "Timed out waiting for diagnostic ADB FunctionFS";
++    return {};
++}
++
+ static Result<void> do_wait_for_prop(const BuiltinArguments& args) {
+     const char* name = args[1].c_str();
+     const char* value = args[2].c_str();
+@@ -1381,6 +1412,7 @@ const BuiltinFunctionMap& GetBuiltinFunctionMap() {
+         {"trigger",                 {1,     1,    {false,  do_trigger}}},
+         {"verity_update_state",     {0,     0,    {false,  do_verity_update_state}}},
+         {"wait",                    {1,     2,    {true,   do_wait}}},
++        {"onn_dsu_wait_adb",        {0,     0,    {false,  do_onn_dsu_wait_adb}}},
+         {"wait_for_prop",           {2,     2,    {false,  do_wait_for_prop}}},
+         {"write",                   {2,     2,    {true,   do_write}}},
+     };

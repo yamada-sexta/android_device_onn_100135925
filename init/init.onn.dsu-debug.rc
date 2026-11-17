@@ -1,0 +1,27 @@
+# Temporary authenticated DSU debugger, before late-fs. Normal APEX adbd is retained.
+service adbd-early /system/bin/adbd-onn-early --root_seclabel=u:r:su:s0
+    class core
+    socket adbd seqpacket 660 system system
+    disabled
+    seclabel u:r:adbd:s0
+    user root
+
+# Root/vendor post-fs actions have already prepared the gadget and FunctionFS.
+# Property-trigger enabling is queued later; directly bind the stock adb-only
+# configuration after the bounded native readiness wait. No unauthenticated ADB.
+on post-fs && property:ro.gsid.image_running=1 && property:ro.debuggable=1 && property:ro.adb.secure=1
+    setprop service.adb.root 1
+    start adbd-early
+    onn_dsu_wait_adb
+    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration adb
+    write /config/usb_gadget/g1/idProduct 0x201C
+    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+    write /config/usb_gadget/g1/UDC musb-hdrc
+
+# Hand endpoints back before normal APEX activation/USB actions run.
+on post-fs-data && property:ro.gsid.image_running=1
+    stop adbd-early
+    write /config/usb_gadget/g1/UDC none
+    rm /config/usb_gadget/g1/configs/b.1/f1
+    setprop sys.usb.ffs.ready 0
+    setprop service.adb.root 0

@@ -17,6 +17,9 @@ PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
 # Keep ADB authentication enabled, including the locally keyed guest profile.
 PRODUCT_PRODUCT_PROPERTIES += ro.adb.secure=1
 
+# Temporary authenticated DSU debugger before the normal adbd APEX is activated.
+PRODUCT_PACKAGES += adbd_onn_early libadb_pairing_connection_onn_early libadb_pairing_auth_onn_early
+
 # Retain panel/input settings, stock SystemUI doze and model power estimates.
 # The OEM product overlay is replaced by this system-only GSI experiment.
 PRODUCT_PACKAGE_OVERLAYS := device/onn/100135925/overlay $(PRODUCT_PACKAGE_OVERLAYS)
@@ -26,6 +29,9 @@ PRODUCT_COPY_FILES += \
     device/onn/100135925/init/init.onn.charger.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.charger.rc \
     device/onn/100135925/init/init.onn.wifi-country.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.wifi-country.rc \
     device/onn/100135925/init/init.onn.dsu-stage-probe.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.dsu-stage-probe.rc
+
+PRODUCT_COPY_FILES += \
+    device/onn/100135925/init/init.onn.dsu-debug.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.dsu-debug.rc
 
 # Stock vendor uses VNDK 31. Do not fetch unrelated historical snapshots.
 PRODUCT_EXTRA_VNDK_VERSIONS := 31
