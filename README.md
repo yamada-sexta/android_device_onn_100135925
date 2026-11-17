@@ -93,7 +93,7 @@ positive integer to change it. With the measured 12-CPU host and available RAM,
 the initial compilation uses `ONN_BUILD_JOBS=6 NINJA_HIGHMEM_NUM_JOBS=2
 scripts/build-framework.sh --stock-spl-compat` to limit memory-heavy jobs.
 
-Before building an image, apply the reviewed physical-userdata guard:
+Before building an image, apply the reviewed source patches:
 
 ```sh
 uv run scripts/source_patches.py --apply
@@ -109,9 +109,15 @@ layouts, physical aliases or executables. The device system_ext policy adds only
 fsck's read access to the guest-state property. Actual Android compilation,
 generated policy/labels and image executable provenance remain required.
 
-The patch manifest fixes the source revision, patch bytes and complete original/
+The second patch disables only the optional upstream `checkinput` refactoring
+aggregate. Its full dependency list and all production input declarations remain
+unchanged. This selective checkout does not provide `m checkinput`; individual
+test modules can still be built after selecting their sources. Strict missing
+dependency, required-module and neverallow checks remain enabled.
+
+The patch manifest fixes each source revision, patch bytes and complete original/
 patched file hashes. The helper refuses unrelated/staged/untracked source work;
-pinning accepts only the exact reviewed patch. Revert the owned patch with
+pinning accepts only the exact reviewed patches. Revert the owned patches with
 `uv run scripts/source_patches.py --revert` before source sync, then reapply
 after revision review. The image wrapper checks the applied state without
 changing sources. Native host controls tested real upstream main and libraries
