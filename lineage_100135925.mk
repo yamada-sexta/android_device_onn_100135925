@@ -24,7 +24,8 @@ PRODUCT_PACKAGE_OVERLAYS := device/onn/100135925/overlay $(PRODUCT_PACKAGE_OVERL
 # Focused hardware init: offline charger entry point and stock SKU Wi-Fi default.
 PRODUCT_COPY_FILES += \
     device/onn/100135925/init/init.onn.charger.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.charger.rc \
-    device/onn/100135925/init/init.onn.wifi-country.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.wifi-country.rc
+    device/onn/100135925/init/init.onn.wifi-country.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.wifi-country.rc \
+    device/onn/100135925/init/init.onn.dsu-stage-probe.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.dsu-stage-probe.rc
 
 # Stock vendor uses VNDK 31. Do not fetch unrelated historical snapshots.
 PRODUCT_EXTRA_VNDK_VERSIONS := 31

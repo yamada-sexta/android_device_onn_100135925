@@ -6,11 +6,18 @@ Its role is a bounded framework compatibility experiment before a native port.
 It builds no replacement kernel, boot, DTBO, recovery, vendor, super, or OTA.
 The generic board retains ARM64 plus 32-bit ARM userspace support.
 
-**Not ready to flash.** Android's product configuration now evaluates this
-target, but the current source checkout is deliberately partial. Full Soong
-module analysis, VINTF, SELinux semantics,
-native library dependencies, partition capacity and on-device behavior still
-need validation. A GNU Make smoke check alone is not Android build validation.
+**Hardware bring-up is incomplete.** The selective checkout now produces a
+system image that passes offline AVB, filesystem, VINTF and examined vendor ABI
+checks. The first one-shot DSU attempt did not return ADB or reach a verified
+usable UI; stock boot was recovered with a power-button restart. These offline
+checks do not establish driver functionality. See [current results](../../../../PROGRESS.md).
+
+A temporary DSU-only init probe records stage markers under
+`/metadata/gsi/dsu/onn-stage-probe-20261117a/`. It does not run during a normal
+(non-DSU) boot. It adds no reboot/panic action or policy exception. See the
+[probe experiment](../../../../docs/experiments/2026-11-17-dsu-stage-probe.md)
+for the retrieval method and the limits of absent markers. Remove it once
+reliable guest logging is established.
 
 The inherited GSI merges product/system_ext into system and installs a skip-mount
 configuration. That differs from stock's split framework partitions and loses
