@@ -8,6 +8,9 @@ TARGET_BOOTLOADER_BOARD_NAME := t402aa
 TARGET_NO_KERNEL := true
 TARGET_NO_RECOVERY := true
 
+# Retained vendor USB init reads the OEM marketing name before /data mounts.
+TARGET_SYSTEM_PROP += device/onn/100135925/system.prop
+
 # Stock vendor/policy is retained; emit Lineage's matching dynamic policy on
 # system_ext instead of assuming a newly built vendor policy will be installed.
 TARGET_USES_PREBUILT_VENDOR_SEPOLICY := true

@@ -1,0 +1,2 @@
+# Preserve the stock system_ext context so vendor_init can expand this value.
+ro.product.showmodel u:object_r:build_prop:s0 exact string
