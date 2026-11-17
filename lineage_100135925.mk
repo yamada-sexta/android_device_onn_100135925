@@ -18,7 +18,7 @@ PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
 PRODUCT_PRODUCT_PROPERTIES += ro.adb.secure=1
 
 # Temporary authenticated DSU debugger before the normal adbd APEX is activated.
-PRODUCT_PACKAGES += adbd_onn_early libadb_pairing_connection_onn_early libadb_pairing_auth_onn_early
+PRODUCT_PACKAGES += adbd_onn_early
 
 # Retain panel/input settings, stock SystemUI doze and model power estimates.
 # The OEM product overlay is replaced by this system-only GSI experiment.

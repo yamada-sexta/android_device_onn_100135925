@@ -1,5 +1,5 @@
 diff --git a/Android.bp b/Android.bp
-index 2b37c02..26375f7 100644
+index 2b37c02..3904051 100644
 --- a/Android.bp
 +++ b/Android.bp
 @@ -354,6 +354,7 @@ cc_library {
@@ -19,7 +19,7 @@ index 2b37c02..26375f7 100644
  
      // avoid getting duplicate symbol of android::build::getbuildnumber().
      use_version_lib: false,
-@@ -1086,3 +1087,70 @@ filegroup {
+@@ -1086,3 +1087,71 @@ filegroup {
          "aidl/android/adbroot/IADBRootService.aidl",
      ],
  }
@@ -35,6 +35,7 @@ index 2b37c02..26375f7 100644
 +    apex_available: ["//apex_available:platform"],
 +
 +    exclude_static_libs: ["libadb_pairing_connection"],
++    exclude_shared_libs: ["libadb_pairing_auth", "libadb_pairing_connection"],
 +
 +    srcs: [
 +        "daemon/main.cpp",
@@ -50,6 +51,8 @@ index 2b37c02..26375f7 100644
 +    },
 +
 +    static_libs: [
++        "libadb_pairing_auth_static",
++        "libadb_pairing_connection_static",
 +        "libadb_protos",
 +        "libadbd",
 +        "libadbd_services",
@@ -62,8 +65,6 @@ index 2b37c02..26375f7 100644
 +
 +    shared_libs: [
 +        "libadbd_auth",
-+        "libadb_pairing_connection_onn_early",
-+        "libadb_pairing_auth_onn_early",
 +    ],
 +
 +    target: {
@@ -102,49 +103,6 @@ index 9628348..b444e95 100644
          "com.android.adbd",
          "test_com.android.adbd",
      ],
-diff --git a/pairing_auth/Android.bp b/pairing_auth/Android.bp
-index 1d6dd98..f9e52a0 100644
---- a/pairing_auth/Android.bp
-+++ b/pairing_auth/Android.bp
-@@ -91,3 +91,13 @@ cc_library_static {
-         "//apex_available:platform",
-     ],
- }
-+
-+// Private bootstrap implementation; original single-APEX stubs remain untouched.
-+cc_library_shared {
-+    name: "libadb_pairing_auth_onn_early",
-+    host_supported: false,
-+    stem: "libadb_pairing_auth",
-+    defaults: ["libadb_pairing_auth_defaults"],
-+    min_sdk_version: "30",
-+    apex_available: ["//apex_available:platform"],
-+}
-diff --git a/pairing_connection/Android.bp b/pairing_connection/Android.bp
-index 2b33bee..d193f98 100644
---- a/pairing_connection/Android.bp
-+++ b/pairing_connection/Android.bp
-@@ -196,3 +196,20 @@ cc_library_static {
-         "libadb_protos_static",
-     ],
- }
-+
-+// Same source/ABI as the APEX provider, installed only by the diagnostic product.
-+cc_library_shared {
-+    name: "libadb_pairing_connection_onn_early",
-+    host_supported: false,
-+    stem: "libadb_pairing_connection",
-+    defaults: ["libadb_pairing_connection_defaults"],
-+    min_sdk_version: "30",
-+    apex_available: ["//apex_available:platform"],
-+    exclude_shared_libs: ["libadb_pairing_auth"],
-+    shared_libs: ["libadb_pairing_auth_onn_early"],
-+    static_libs: [
-+        "libadb_protos",
-+        "libadb_tls_connection",
-+        "libprotobuf-cpp-lite",
-+    ],
-+}
 diff --git a/proto/Android.bp b/proto/Android.bp
 index 383e4a7..364108c 100644
 --- a/proto/Android.bp
