@@ -13,10 +13,12 @@ usable UI; stock boot was recovered with a power-button restart. These offline
 checks do not establish driver functionality. See [current results](../../../../PROGRESS.md).
 
 A temporary DSU-only init probe records stage markers under
-`/metadata/gsi/dsu/onn-stage-probe-20261117a/`. It does not run during a normal
+`/metadata/gsi/dsu/onn-stage-probe-20261117b/`. It does not run during a normal
 (non-DSU) boot. It adds no reboot/panic action or policy exception. See the
 [probe experiment](../../../../docs/experiments/2026-11-17-dsu-stage-probe.md)
-for the retrieval method and the limits of absent markers. Remove it once
+for the retrieval method and the limits of absent markers. A scoped temporary
+init source patch records before/handler-return markers during post-fs and
+late-fs only when that DSU directory exists. Remove both diagnostics once
 reliable guest logging is established.
 
 The inherited GSI merges product/system_ext into system and installs a skip-mount

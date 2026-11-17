@@ -1,0 +1,96 @@
+diff --git a/init/action.cpp b/init/action.cpp
+--- a/init/action.cpp
++++ b/init/action.cpp
+@@ -16,10 +16,17 @@
+ 
+ #include "action.h"
+ 
++#include <errno.h>
++#include <fcntl.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
+ #include <android-base/chrono_utils.h>
+ #include <android-base/logging.h>
+ #include <android-base/properties.h>
+ #include <android-base/strings.h>
++#include <android-base/unique_fd.h>
+ 
+ #include "util.h"
+ 
+@@ -27,6 +34,57 @@
+ 
+ namespace android {
+ namespace init {
++
++namespace {
++
++// Temporary, opt-in DSU diagnostics. Only this guest's RC creates the directory.
++// Record script locations, never command arguments or property values. No wait,
++// service, reboot or policy behavior is changed. Remove after boot bring-up.
++constexpr const char* kOnnCommandProbeDir = "/metadata/gsi/dsu/onn-stage-probe-20261117b";
++
++void RecordOnnInitCommand(const std::string& filename, int line, const char* state) {
++    const int saved_errno = errno;
++    [&] {
++        if (base::GetProperty("ro.gsid.image_running", "") != "1" || line <= 0 ||
++            filename.empty() || filename.size() > 160) {
++            return;
++        }
++        if (strcmp(state, "before") && strcmp(state, "returned-ok") &&
++            strcmp(state, "returned-error")) {
++            return;
++        }
++        base::unique_fd directory(TEMP_FAILURE_RETRY(
++                open(kOnnCommandProbeDir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)));
++        struct stat info;
++        if (directory.get() < 0 || fstat(directory.get(), &info) != 0 || !S_ISDIR(info.st_mode) ||
++            info.st_uid != getuid() || (info.st_mode & 07777) != 0755) {
++            return;
++        }
++        std::string name;
++        for (unsigned char c : filename) {
++            const bool safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++                              (c >= '0' && c <= '9') || c == '.' || c == '_' ||
++                              c == '-' || c == '@';
++            name += safe ? static_cast<char>(c) : '_';
++        }
++        name += ".L" + std::to_string(line) + "." + state;
++        base::unique_fd marker(TEMP_FAILURE_RETRY(openat(
++                directory.get(), name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
++                0600)));
++        if (marker.get() < 0 || TEMP_FAILURE_RETRY(write(marker.get(), "1\n", 2)) != 2) {
++            return;
++        }
++        if (TEMP_FAILURE_RETRY(fsync(marker.get())) != 0) {
++            return;
++        }
++        if (TEMP_FAILURE_RETRY(fsync(directory.get())) != 0) {
++            return;
++        }
++    }();
++    errno = saved_errno;
++}
++
++}  // namespace
+ 
+ Result<void> RunBuiltinFunction(const BuiltinFunction& function,
+                                 const std::vector<std::string>& args, const std::string& context) {
+@@ -157,9 +215,16 @@
+ }
+ 
+ void Action::ExecuteCommand(const Command& command) const {
++    const bool probe = event_trigger_ == "post-fs" || event_trigger_ == "late-fs";
++    if (probe) RecordOnnInitCommand(filename_, command.line(), "before");
+     android::base::Timer t;
+     auto result = command.InvokeFunc(subcontext_);
+     auto duration = t.duration();
++    // Handler return is not exec-service completion or property-wait completion.
++    if (probe) {
++        RecordOnnInitCommand(filename_, command.line(),
++                             result.ok() ? "returned-ok" : "returned-error");
++    }
+ 
+     // Any action longer than 50ms will be warned to user as slow operation
+     if (!result.has_value() || duration > 50ms ||
