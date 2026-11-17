@@ -1,0 +1,18 @@
+diff --git a/target/product/gsi/Android.mk b/target/product/gsi/Android.mk
+index f348fbb..eb76835 100644
+--- a/target/product/gsi/Android.mk
++++ b/target/product/gsi/Android.mk
+@@ -228,9 +228,13 @@ LOCAL_REQUIRED_MODULES += \
+     com.android.vndk.current
+ 
+ # Install VNDK apex on vendor partition if VNDK is unfrozen
++# A system-only target cannot install this override into its retained vendor.
++# Keep the current APEX on system when vendor image construction is disabled.
+ ifdef UNFROZEN_VNDK
++ifneq ($(PRODUCT_BUILD_VENDOR_IMAGE),false)
+ LOCAL_REQUIRED_MODULES += com.android.vndk.current.on_vendor
+ endif
++endif
+ 
+ LOCAL_ADDITIONAL_DEPENDENCIES += $(call module-built-files,\
+     $(addsuffix .vendor,$(VNDK_CORE_LIBRARIES) $(VNDK_SAMEPROCESS_LIBRARIES)))

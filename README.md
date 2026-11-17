@@ -105,8 +105,11 @@ substitute vendor31 for that product declaration. Before a trial, run
 APEX validation records, then regenerate the modeled bootstrap namespaces
 with the real host linkerconfig. The package gate requires every examined
 container to have matching independent validation and checks both declared
-VNDK versions against manifest identities. These checks do not prove runtime
-activation. See [the offline failure record](../../../docs/experiments/2026-11-17-dsu-mount-probe.md).
+VNDK versions against manifest identities. The exact build/make patch keeps
+the current APEX on system when vendor-image construction is explicitly false;
+its automatic on_vendor override would otherwise remove it from this image.
+Library-list/ABI checks and normal vendor-building configurations are retained.
+These checks do not prove runtime activation. See [the offline failure record](../../../docs/experiments/2026-11-17-dsu-mount-probe.md).
 
 The build wrapper defaults to four parallel jobs. Set `ONN_BUILD_JOBS` to a
 positive integer to change it. With the measured 12-CPU host and available RAM,
