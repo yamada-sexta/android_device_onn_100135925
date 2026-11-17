@@ -36,6 +36,10 @@ PRODUCT_COPY_FILES += \
 # Stock vendor uses VNDK 31. Do not fetch unrelated historical snapshots.
 PRODUCT_EXTRA_VNDK_VERSIONS := 31
 
+# The product declares the current platform VNDK independently of vendor 31.
+# Its real APEX is required for bootstrap linker namespace generation.
+PRODUCT_PACKAGES += com.android.vndk.current
+
 # Optional declarations for OEM endpoints retained in the exact stock vendor.
 DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += device/onn/100135925/compatibility_matrix.xml
 
