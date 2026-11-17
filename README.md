@@ -97,6 +97,17 @@ For the equivalent direct workflow, export `OUT_DIR=out-stock-spl` before
 `source build/envsetup.sh`, then lunch `lineage_100135925-onn_stock_spl-userdebug`.
 Keep `KEEP_VNDK=true` exported before either lunch target.
 
+The target packages the genuine current platform VNDK APEX as well as the
+retained vendor31 snapshot. The selected release declares product VNDK35;
+omitting its APEX reproduces an early linker-config generator abort. Do not
+substitute vendor31 for that product declaration. Before a trial, run
+`scripts/check-vndk-packages.py` with the current property, software-image and
+APEX validation records, then regenerate the modeled bootstrap namespaces
+with the real host linkerconfig. The package gate requires every examined
+container to have matching independent validation and checks both declared
+VNDK versions against manifest identities. These checks do not prove runtime
+activation. See [the offline failure record](../../../docs/experiments/2026-11-17-dsu-mount-probe.md).
+
 The build wrapper defaults to four parallel jobs. Set `ONN_BUILD_JOBS` to a
 positive integer to change it. With the measured 12-CPU host and available RAM,
 the initial compilation uses `ONN_BUILD_JOBS=6 NINJA_HIGHMEM_NUM_JOBS=2
