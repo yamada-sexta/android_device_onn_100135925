@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-# Experimental system-only target, not a hardware-complete native release.
-# Keep the upstream GSI defaults until measured compatibility requires a change.
+# Retained-vendor Wi-Fi tablet, with product/system_ext bundled in system.
+# This layout also supports physical installation; DSU is only a test transport.
 KEEP_VNDK := true
-$(call inherit-product, vendor/lineage/build/target/product/lineage_gsi_arm64.mk)
+$(call inherit-product, device/generic/common/gsi_arm64.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/aosp_base.mk)
+$(call inherit-product, vendor/lineage/config/common_full_tablet_wifionly.mk)
+
+PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
+PRODUCT_ENFORCE_ARTIFACT_PATH_REQUIREMENTS :=
+PRODUCT_CHARACTERISTICS := tablet
 
 PRODUCT_NAME := lineage_100135925
 PRODUCT_DEVICE := 100135925
@@ -36,7 +42,7 @@ PRODUCT_PRODUCT_PROPERTIES += ro.adb.secure=1
 PRODUCT_PACKAGES += adbd_onn_early
 
 # Retain panel/input settings, stock SystemUI doze and model power estimates.
-# The OEM product overlay is replaced by this system-only GSI experiment.
+# The OEM product overlay is replaced by this device framework overlay.
 PRODUCT_PACKAGE_OVERLAYS := device/onn/100135925/overlay $(PRODUCT_PACKAGE_OVERLAYS)
 
 # Focused hardware init: offline charger entry point and stock SKU Wi-Fi default.

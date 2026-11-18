@@ -1,16 +1,20 @@
-# Initial framework target
+# Retained-vendor Wi-Fi tablet target
 
-`lineage_100135925-ap2a-userdebug` derives from the unmodified LOS 21 ARM64 GSI
-product, with stock density 160 and only the required extra VNDK 31 snapshot.
-Its role is a bounded framework compatibility experiment before a native port.
+`lineage_100135925-ap2a-userdebug` builds LOS 21 with the upstream Wi-Fi tablet
+configuration, explicit tablet characteristics, stock density160 and the
+required extra VNDK31 snapshot. The generic ARM64 framework layout is retained:
+product and system_ext are bundled inside system, with stock vendor retained.
+The same image layout can be installed physically; it does not require DSU.
 It builds no replacement kernel, boot, DTBO, recovery, vendor, super, or OTA.
 The generic board retains ARM64 plus 32-bit ARM userspace support.
 
 **Hardware bring-up is incomplete.** The selective checkout now produces a
 system image that passes offline AVB, filesystem, VINTF and examined vendor ABI
-checks. The first one-shot DSU attempt did not return ADB or reach a verified
-usable UI; stock boot was recovered with a power-button restart. These offline
-checks do not establish driver functionality. See [current results](../../../../PROGRESS.md).
+checks. Two later device-specific images booted through DSU, with real camera,
+audio, sensor, hardware-codec and TEE data flow. The tablet-configured image is
+now building for a physical system_a installation. Original stock fastbootd
+works and reports no snapshot update. Physical LOS boot and complete hardware
+acceptance remain unverified. See [current results](../../../../PROGRESS.md).
 
 A temporary DSU-only init probe records stage markers under
 `/metadata/gsi/dsu/onn-stage-probe-20261117b/`. It does not run during a normal
@@ -36,7 +40,8 @@ Add explicitly named projects only when a concrete dependency requires them.
 The upstream manifest itself is fixed by `scripts/upstream-manifest-revision.txt`;
 project pins and sparse selections must be reviewed together before changing it.
 This avoids branch updates changing project identities during an incremental build.
-Source closure remains incremental until the actual image build completes.
+The selected sources have completed system image builds; add sources only for
+an actual new dependency.
 
 The sync helper applies tracked Git non-cone patterns to unused VNDK snapshot
 versions. Their genuine root module definitions, ARM64 library-list text and
