@@ -13,6 +13,21 @@ PRODUCT_MODEL := 100135925
 # Measured stock density; native display timing remains in stock vendor/DTBO.
 PRODUCT_SYSTEM_PROPERTIES += ro.sf.lcd_density=160
 
+# Match the verified stock profile selection. These services otherwise default
+# to false; adapter ON alone only established GATT/ASHA initialization.
+# Retained vendor explicitly disables PBAP/SAP; do not add unsupported profiles.
+PRODUCT_SYSTEM_PROPERTIES += \
+    bluetooth.profile.a2dp.source.enabled=true \
+    bluetooth.profile.avrcp.target.enabled=true \
+    bluetooth.profile.bas.client.enabled=true \
+    bluetooth.profile.hfp.ag.enabled=true \
+    bluetooth.profile.hid.device.enabled=true \
+    bluetooth.profile.hid.host.enabled=true \
+    bluetooth.profile.map.server.enabled=true \
+    bluetooth.profile.opp.enabled=true \
+    bluetooth.profile.pan.nap.enabled=true \
+    bluetooth.profile.pan.panu.enabled=true
+
 # Product defaults load after the inherited GSI system_ext debug defaults.
 # Keep ADB authentication enabled, including the locally keyed guest profile.
 PRODUCT_PRODUCT_PROPERTIES += ro.adb.secure=1

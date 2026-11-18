@@ -3,6 +3,10 @@
 # This does not construct or replace boot, DTBO, recovery, or vendor images.
 include build/make/target/board/generic_arm64/BoardConfig.mk
 
+# Generic QCOM alias has no stock MTK target and carries a vendor-only label
+# absent from retained policy. Stock loads firmware from /vendor/firmware.
+BOARD_ROOT_EXTRA_SYMLINKS := $(filter-out /vendor/firmware_mnt:/firmware,$(BOARD_ROOT_EXTRA_SYMLINKS))
+
 TARGET_BOARD_PLATFORM := mt6768
 TARGET_BOOTLOADER_BOARD_NAME := t402aa
 TARGET_NO_KERNEL := true
