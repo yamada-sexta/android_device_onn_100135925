@@ -1,0 +1,6 @@
+# Stock recovery's exact MTK USB transport selection. TWRP's main init.rc
+# already creates configfs/FunctionFS and binds only after adbd is ready.
+on init
+    setprop sys.usb.configfs 1
+    setprop sys.usb.controller musb-hdrc
+    setprop sys.usb.ffs.aio_compat 0

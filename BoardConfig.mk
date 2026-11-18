@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+ifeq ($(TARGET_PRODUCT),twrp_100135925)
+include device/onn/100135925/recovery/BoardConfig.mk
+else
 # First framework experiment: reuse upstream ARM64 GSI architecture defaults.
 # This does not construct or replace boot, DTBO, recovery, or vendor images.
 include build/make/target/board/generic_arm64/BoardConfig.mk
@@ -21,3 +24,4 @@ TARGET_USES_PREBUILT_VENDOR_SEPOLICY := true
 
 # Permit the physical-userdata guard to distinguish normal boots from DSU.
 SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/onn/100135925/sepolicy/private
+endif
