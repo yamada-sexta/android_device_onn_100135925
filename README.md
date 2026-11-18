@@ -11,10 +11,14 @@ The generic board retains ARM64 plus 32-bit ARM userspace support.
 **Hardware bring-up is incomplete.** The selective checkout now produces a
 system image that passes offline AVB, filesystem, VINTF and examined vendor ABI
 checks. Two later device-specific images booted through DSU, with real camera,
-audio, sensor, hardware-codec and TEE data flow. The tablet-configured image is
-now building for a physical system_a installation. Original stock fastbootd
-works and reports no snapshot update. Physical LOS boot and complete hardware
-acceptance remain unverified. See [current results](../../../../PROGRESS.md).
+audio, sensor, hardware-codec and TEE data flow. The tablet-configured image has
+completed native boot from physical system_a with stock boot/kernel/vendor
+retained; mounted system backing is traced to physical super and DSU is inactive.
+A stock Downloads database-version incompatibility needs the narrowly guarded
+[compatibility patch](patches/downloads-stock-schema.patch); its nine production
+helper fixture controls pass, while installation acceptance remains pending
+until the rebuilt provider runs against preserved userdata. Complete hardware
+acceptance remains unverified. See [current results](../../../../PROGRESS.md).
 
 A temporary DSU-only init probe records stage markers under
 `/metadata/gsi/dsu/onn-stage-probe-20261117b/`. It does not run during a normal

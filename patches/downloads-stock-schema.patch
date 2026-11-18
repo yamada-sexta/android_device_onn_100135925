@@ -1,0 +1,67 @@
+diff --git a/src/com/android/providers/downloads/DownloadProvider.java b/src/com/android/providers/downloads/DownloadProvider.java
+index c08cfff..43d7ef9 100644
+--- a/src/com/android/providers/downloads/DownloadProvider.java
++++ b/src/com/android/providers/downloads/DownloadProvider.java
+@@ -317,10 +317,53 @@ public final class DownloadProvider extends ContentProvider {
+             }
+         }
+ 
++        @Override
++        public void onDowngrade(SQLiteDatabase db, int oldV, int newV) {
++            // This device's stock version 116 includes two no-op migrations before the
++            // migrations in AOSP 110..114. Its final schema is identical to AOSP 114.
++            // Normalize only that verified schema; keep the upstream version sequence
++            // so future real AOSP migrations are not skipped. SQLiteOpenHelper changes
++            // user_version in its transaction after this callback returns.
++            if ("100135925".equals(Build.DEVICE) && oldV == 116 && newV == 114
++                    && hasCurrentSchema(db)) {
++                Log.i(Constants.TAG, "Accepting verified stock downloads schema as version 114");
++                return;
++            }
++            super.onDowngrade(db, oldV, newV);
++        }
++
++        private boolean hasCurrentSchema(SQLiteDatabase db) {
++            // Build the reference through the real migrations, without scheduling jobs.
++            // Only the empty in-memory database is modified here, never the input DB.
++            try (SQLiteDatabase reference = SQLiteDatabase.create(null)) {
++                for (int version = 100; version <= DB_VERSION; version++) {
++                    upgradeTo(reference, version, true);
++                }
++                final String query = "SELECT type,name,tbl_name,sql FROM sqlite_master "
++                        + "WHERE name NOT GLOB 'sqlite_*' AND name != 'android_metadata' "
++                        + "ORDER BY type,name,tbl_name,sql";
++                try (Cursor actual = db.rawQuery(query, null);
++                        Cursor expected = reference.rawQuery(query, null)) {
++                    if (actual.getCount() != expected.getCount()) return false;
++                    while (actual.moveToNext() && expected.moveToNext()) {
++                        for (int column = 0; column < 4; column++) {
++                            if (!TextUtils.equals(actual.getString(column),
++                                    expected.getString(column))) return false;
++                        }
++                    }
++                    return true;
++                }
++            }
++        }
++
+         /**
+          * Upgrade database from (version - 1) to version.
+          */
+         private void upgradeTo(SQLiteDatabase db, int version) {
++            upgradeTo(db, version, false);
++        }
++
++        private void upgradeTo(SQLiteDatabase db, int version, boolean schemaOnly) {
+             boolean scheduleMediaScanTriggerJob = false;
+             switch (version) {
+                 case 100:
+@@ -402,7 +445,7 @@ public final class DownloadProvider extends ContentProvider {
+                 default:
+                     throw new IllegalStateException("Don't know how to upgrade to " + version);
+             }
+-            if (scheduleMediaScanTriggerJob) {
++            if (scheduleMediaScanTriggerJob && !schemaOnly) {
+                 MediaScanTriggerJob.schedule(getContext());
+             }
+         }
