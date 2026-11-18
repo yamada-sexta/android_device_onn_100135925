@@ -1,0 +1,5 @@
+# Recovery v2: BCB/A-B metadata access is intentional; no userdata/calibration mounts.
+/dev/block/by-name/boot /boot emmc defaults slotselect
+/dev/block/by-name/dtbo /dtbo emmc defaults slotselect
+/dev/block/by-name/misc /misc emmc defaults defaults
+vendor /vendor ext4 ro wait,logical,slotselect
