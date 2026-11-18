@@ -1,0 +1,195 @@
+--- a/update_verifier/Android.bp
++++ b/update_verifier/Android.bp
+@@ -66,7 +66,7 @@
+     ],
+ 
+     whole_static_libs: [
+-        "libsnapshot_snapuserd",
++        "libsnapuserd_client",
+     ],
+ 
+     shared_libs: [
+--- a/recovery_utils/Android.bp
++++ b/recovery_utils/Android.bp
+@@ -75,11 +75,11 @@
+ 
+     shared_libs: [
+         // The following cannot be placed in librecovery_utils_defaults,
+-        // because at the time of writing, android.hardware.health-V2-ndk.so
++        // because at the time of writing, android.hardware.health-V3-ndk.so
+         // is not installed to the system image yet. (It is installed
+         // to the recovery ramdisk.) Hence, minadbd_test must link to it
+         // statically.
+-        "android.hardware.health-V2-ndk",
++        "android.hardware.health-V3-ndk",
+     ],
+ 
+     export_include_dirs: [
+--- a/minadbd/Android.bp
++++ b/minadbd/Android.bp
+@@ -99,7 +99,7 @@
+     ],
+ 
+     shared_libs: [
+-        "android.hardware.health-V2-ndk", // from librecovery_utils
++        "android.hardware.health-V3-ndk", // from librecovery_utils
+         "libbase",
+         "libcrypto",
+     ],
+@@ -131,7 +131,7 @@
+     ],
+ 
+     static_libs: [
+-        "android.hardware.health-V2-ndk", // from librecovery_utils
++        "android.hardware.health-V3-ndk", // from librecovery_utils
+         "libminadbd_services",
+         "libfusesideload",
+         "librecovery_utils",
+--- a/Android.mk
++++ b/Android.mk
+@@ -462,12 +462,10 @@
+     flash_image \
+     mke2fs.conf \
+     pigz \
+-    teamwin \
+-    twrp \
++    orscmd \
+     fsck.fat \
+     fatlabel \
+     mkfs.fat \
+-    permissive.sh \
+     simg2img_twrp \
+     libbootloader_message \
+     init.recovery.hlthchrg.rc \
+@@ -486,14 +484,10 @@
+     privapp-permissions-twrpapp.xml \
+     adbd_system_api_recovery \
+     libsync.recovery \
+-    libandroidicu.recovery \
+     android.hardware.health@2.1-service \
+     android.hardware.health@2.1-impl.recovery \
+     android.hardware.health@2.1-service.rc \
+     android.hardware.health@2.1.xml \
+-    android.hardware.health@2.0-service \
+-    android.hardware.health@2.0-impl.recovery \
+-    android.hardware.health@2.0-service.rc
+ 
+ ifneq ($(TW_EXCLUDE_TZDATA), true)
+ TWRP_REQUIRED_MODULES += \
+@@ -588,7 +582,7 @@
+     TWRP_REQUIRED_MODULES += init.recovery.usb.rc
+ endif
+ ifeq ($(TWRP_INCLUDE_LOGCAT), true)
+-    TWRP_REQUIRED_MODULES += logcat event-log-tags
++    TWRP_REQUIRED_MODULES += logcat
+     ifeq ($(TARGET_USES_LOGD), true)
+         TWRP_REQUIRED_MODULES += logd libsysutils libnl init.recovery.logd.rc
+     endif
+--- a/prebuilt/Android.mk
++++ b/prebuilt/Android.mk
+@@ -68,7 +68,6 @@
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libcap.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libminijail.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libunwindstack.so
+-RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libbinderthreadstate.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libmdnssd.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.boot@1.0.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.boot@1.1.so
+@@ -81,15 +80,12 @@
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libbinder_ndk.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libchrome.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libevent.so
+-RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/keystore
+-RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/keystore_auth
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/keystore_cli_v2
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/hwservicemanager
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/servicemanager
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/vold_prepare_subdirs
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_VENDOR_EXECUTABLES)/vndservicemanager
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/toybox
+-RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_VENDOR_EXECUTABLES)/hw/android.hardware.health@2.0-service
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_VENDOR_EXECUTABLES)/hw/android.hardware.health@2.1-service
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/bin/charger
+ RECOVERY_BINARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/bin/ueventd
+@@ -119,7 +115,6 @@
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/liblog.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libstdc++.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libminuitwrp.so
+-RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libminadbd.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libz.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libmtdutils.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libtar.so
+@@ -136,7 +131,6 @@
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libcrypto.so \
+ $(if $(WITH_CRYPTO_UTILS),$(TARGET_OUT_SHARED_LIBRARIES)/libcrypto_utils.so)
+ 
+-RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libbacktrace.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libunwind.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libbase.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libc++.so
+@@ -348,8 +342,6 @@
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libsysutils.so
+         RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libnl.so
+     endif
+-    RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libpcrecpp.so
+-	RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/liblogcat.so
+ 	RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libcap.so
+ endif
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libvndksupport.so
+@@ -416,7 +408,7 @@
+ TARGET_LIBRARY_RELINK_FILES := $(notdir $(RECOVERY_LIBRARY_SOURCE_FILES))
+ TARGET_BASE_LIBRARY_RELINK_MODULES := $(basename $(TARGET_LIBRARY_RELINK_FILES))
+ TARGET_RELINK_LIBRARY_MODULES :=  $(filter-out libdexfile, $(TARGET_BASE_LIBRARY_RELINK_MODULES))
+-LOCAL_REQUIRED_MODULES += $(TARGET_RELINK_LIBRARY_MODULES)
++LOCAL_REQUIRED_MODULES += $(foreach lib,$(TARGET_RELINK_LIBRARY_MODULES),$(if $(filter libclang_rt.ubsan_standalone-%,$(lib)),libclang_rt.ubsan_standalone,$(lib)))
+ include $(BUILD_PHONY_PACKAGE)
+ 
+ 
+@@ -427,7 +419,9 @@
+ LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/
+ LOCAL_POST_INSTALL_CMD += $(RELINK) $(TARGET_RECOVERY_ROOT_OUT)/system/bin $(RECOVERY_BINARY_SOURCE_FILES)
+ TARGET_BINARY_RELINK_FILES := $(filter-out bu, $(notdir $(RECOVERY_BINARY_SOURCE_FILES)))
+-LOCAL_REQUIRED_MODULES += $(TARGET_BINARY_RELINK_FILES)
++# Installed stems/symlinks differ from their genuine provider module names.
++LOCAL_REQUIRED_MODULES += $(filter-out twrp ueventd unzip,$(TARGET_BINARY_RELINK_FILES)) \
++    orscmd init_second_stage.recovery ziptool.recovery
+ include $(BUILD_PHONY_PACKAGE)
+ 
+ include $(CLEAR_VARS)
+@@ -464,7 +458,6 @@
+     reboot.recovery \
+     plat_service_contexts \
+     plat_hwservice_contexts \
+-    plat_hardware_contexts \
+     vndservice_contexts \
+     plat_keystore2_key_contexts \
+     vendor_hwservice_contexts
+@@ -528,7 +521,7 @@
+     LOCAL_MODULE_TAGS := optional
+     LOCAL_MODULE_CLASS := ETC
+     LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)/system/bin
+-    LOCAL_REQUIRED_MODULES := tzdata
++    LOCAL_REQUIRED_MODULES := tzdata_prebuilt
+ 
+     LOCAL_POST_INSTALL_CMD += \
+         mkdir -p $(TARGET_RECOVERY_ROOT_OUT)/system/usr/share/zoneinfo; \
+--- a/minuitwrp/libminuitwrp_defaults.go
++++ b/minuitwrp/libminuitwrp_defaults.go
+@@ -160,14 +160,10 @@
+ 	return sharedLibs
+ }
+ 
++// A prebuilt kernel directory is not an Android module dependency.
++// Standard bionic UAPI headers cover this non-QCOM framebuffer build.
+ func globalRequiredModules(ctx android.BaseContext) []string {
+-	var requiredModules []string
+-
+-	if getMakeVars(ctx, "TARGET_PREBUILT_KERNEL") != "" {
+-		var kernelDir = getMakeVars(ctx, "TARGET_OUT_INTERMEDIATES") + ")/KERNEL_OBJ/usr"
+-		requiredModules = append(requiredModules, kernelDir)
+-	}
+-	return requiredModules
++	return nil
+ }
+ 
+ func libMinuiTwrpDefaults(ctx android.LoadHookContext) {

@@ -1,0 +1,14 @@
+--- a/init/first_stage_init.cpp
++++ b/init/first_stage_init.cpp
+@@ -112,6 +112,11 @@
+ }
+ 
+ bool ForceNormalBoot(const std::string& cmdline, const std::string& bootconfig) {
++#ifdef RECOVERY
++    // This explicit recovery-as-boot image must keep its recovery ramdisk.
++    // The normal Android init build retains the original bootloader contract.
++    if (cmdline.find("twrpfastboot=1") != std::string::npos) return false;
++#endif
+     return bootconfig.find("androidboot.force_normal_boot = \"1\"") != std::string::npos ||
+            cmdline.find("androidboot.force_normal_boot=1") != std::string::npos;
+ }

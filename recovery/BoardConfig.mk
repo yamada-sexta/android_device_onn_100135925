@@ -21,7 +21,7 @@ BOARD_KERNEL_BASE := 0x40000000
 BOARD_KERNEL_PAGESIZE := 2048
 BOARD_MKBOOTIMG_ARGS := --header_version 2 --kernel_offset 0x00080000 \
     --ramdisk_offset 0x07c80000 --tags_offset 0x0bc80000 --dtb_offset 0x0bc80000
-BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.journey.customer=1 androidboot.init_fatal_panic=true
+BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.journey.customer=1 androidboot.init_fatal_panic=true twrpfastboot=1
 BOARD_BOOTIMAGE_PARTITION_SIZE := 33554432
 BOARD_USES_RECOVERY_AS_BOOT := true
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
@@ -50,8 +50,10 @@ TW_EXCLUDE_DEFAULT_USB_INIT := true
 TW_EXCLUDE_TWRPAPP := true
 TW_EXCLUDE_NANO := true
 TW_EXCLUDE_BASH := true
+TW_INCLUDE_NTFS_3G := true
 TW_NO_FLASH_CURRENT_TWRP := true
 TW_HAS_NO_RECOVERY_PARTITION := true
+TW_SKIP_ADDITIONAL_FSTAB := true
 TW_DEVICE_VERSION := onn-bringup-1
 TWRP_INCLUDE_LOGCAT := true
 TARGET_USES_LOGD := true
@@ -60,3 +62,4 @@ TARGET_USES_LOGD := true
 # script/decryption path. FBE and writable storage need a subsequent bound trial.
 TW_INCLUDE_CRYPTO :=
 include vendor/twrp/config/BoardConfigTWRP.mk
+include vendor/lineage/config/BoardConfigSoong.mk
