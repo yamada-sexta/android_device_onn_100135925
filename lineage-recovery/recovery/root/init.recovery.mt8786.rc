@@ -4,3 +4,10 @@ on init
     setprop sys.usb.configfs 1
     setprop sys.usb.controller musb-hdrc
     setprop sys.usb.ffs.aio_compat 0
+
+# Bring up the authenticated debug transport independently of GUI initialization.
+# Both ADB authentication properties remain enabled; /adb_keys is staged locally.
+on boot
+    setprop service.adb.root 1
+    setprop sys.usb.config adb
+    write /tmp/onn-recovery-init-ready ready
