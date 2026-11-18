@@ -13,14 +13,14 @@ index f20a551..2ee6628 100755
          "install/wipe_data.cpp",
          "install/set_metadata.cpp",
 diff --git a/Android.mk b/Android.mk
-index eb03c4b..7c02c50 100644
+index eb03c4b..9a4b1f0 100644
 --- a/Android.mk
 +++ b/Android.mk
 @@ -80,6 +80,8 @@ else
  endif
  
  LOCAL_STATIC_LIBRARIES += libavb libtwrpinstall libminadbd_services libinit libsnapshot_nobinder update_metadata-protos librecovery_utils libhealthhalutils
-+LOCAL_STATIC_LIBRARIES += libsnapshot_cow libhealthshim android.hardware.health-V3-ndk
++LOCAL_STATIC_LIBRARIES += libsnapshot_cow liblz4 libzstd libhealthshim android.hardware.health-V3-ndk android.hardware.health-translate-ndk
 +LOCAL_SHARED_LIBRARIES += liblog libbinder_ndk libboot_control_client
  LOCAL_SHARED_LIBRARIES += libfs_mgr libhardware android.hardware.boot@1.0 android.hardware.boot@1.1 android.hardware.boot@1.2 libprotobuf-cpp-lite liblp libutils libhidlbase android.hardware.health@2.0
  LOCAL_C_INCLUDES += \
@@ -444,7 +444,7 @@ index 8c738c5..b243746 100644
  
  func libMinuiTwrpDefaults(ctx android.LoadHookContext) {
 diff --git a/prebuilt/Android.mk b/prebuilt/Android.mk
-index 9850845..23e6df8 100755
+index 9850845..3e45b51 100755
 --- a/prebuilt/Android.mk
 +++ b/prebuilt/Android.mk
 @@ -68,7 +68,6 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libadb
@@ -455,15 +455,22 @@ index 9850845..23e6df8 100755
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/lib64/libmdnssd.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.boot@1.0.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/android.hardware.boot@1.1.so
-@@ -81,15 +80,12 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libbinder.so
+@@ -78,18 +77,18 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libinit.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/bootstrap/libdl_android.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libprotobuf-cpp-lite.so
+ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libbinder.so
++RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libapexsupport.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libbinder_ndk.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libchrome.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libevent.so
 -RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/keystore
 -RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/keystore_auth
++ifneq ($(TW_INCLUDE_CRYPTO),)
  RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/keystore_cli_v2
++endif
  RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/hwservicemanager
- RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/servicemanager
+-RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/servicemanager
++RECOVERY_BINARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/bin/servicemanager
  RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/vold_prepare_subdirs
  RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_VENDOR_EXECUTABLES)/vndservicemanager
  RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_EXECUTABLES)/toybox
@@ -471,7 +478,7 @@ index 9850845..23e6df8 100755
  RECOVERY_BINARY_SOURCE_FILES += $(TARGET_OUT_VENDOR_EXECUTABLES)/hw/android.hardware.health@2.1-service
  RECOVERY_BINARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/bin/charger
  RECOVERY_BINARY_SOURCE_FILES += $(TARGET_RECOVERY_ROOT_OUT)/system/bin/ueventd
-@@ -119,7 +115,6 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libpng.so
+@@ -119,7 +118,6 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libpng.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/liblog.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libstdc++.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libminuitwrp.so
@@ -479,7 +486,7 @@ index 9850845..23e6df8 100755
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libz.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libmtdutils.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libtar.so
-@@ -136,7 +131,6 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libbootloader_me
+@@ -136,7 +134,6 @@ RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libbootloader_me
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libcrypto.so \
  $(if $(WITH_CRYPTO_UTILS),$(TARGET_OUT_SHARED_LIBRARIES)/libcrypto_utils.so)
  
@@ -487,7 +494,7 @@ index 9850845..23e6df8 100755
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libunwind.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libbase.so
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libc++.so
-@@ -348,8 +342,6 @@ ifeq ($(TWRP_INCLUDE_LOGCAT), true)
+@@ -348,8 +345,6 @@ ifeq ($(TWRP_INCLUDE_LOGCAT), true)
          RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libsysutils.so
          RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libnl.so
      endif
@@ -496,7 +503,7 @@ index 9850845..23e6df8 100755
  	RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libcap.so
  endif
  RECOVERY_LIBRARY_SOURCE_FILES += $(TARGET_OUT_SHARED_LIBRARIES)/libvndksupport.so
-@@ -416,7 +408,7 @@ endif
+@@ -416,7 +411,7 @@ endif
  TARGET_LIBRARY_RELINK_FILES := $(notdir $(RECOVERY_LIBRARY_SOURCE_FILES))
  TARGET_BASE_LIBRARY_RELINK_MODULES := $(basename $(TARGET_LIBRARY_RELINK_FILES))
  TARGET_RELINK_LIBRARY_MODULES :=  $(filter-out libdexfile, $(TARGET_BASE_LIBRARY_RELINK_MODULES))
@@ -505,18 +512,18 @@ index 9850845..23e6df8 100755
  include $(BUILD_PHONY_PACKAGE)
  
  
-@@ -427,7 +419,9 @@ LOCAL_MODULE_CLASS := EXECUTABLES
+@@ -427,7 +422,9 @@ LOCAL_MODULE_CLASS := EXECUTABLES
  LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/
  LOCAL_POST_INSTALL_CMD += $(RELINK) $(TARGET_RECOVERY_ROOT_OUT)/system/bin $(RECOVERY_BINARY_SOURCE_FILES)
  TARGET_BINARY_RELINK_FILES := $(filter-out bu, $(notdir $(RECOVERY_BINARY_SOURCE_FILES)))
 -LOCAL_REQUIRED_MODULES += $(TARGET_BINARY_RELINK_FILES)
 +# Installed stems/symlinks differ from their genuine provider module names.
-+LOCAL_REQUIRED_MODULES += $(filter-out twrp ueventd unzip,$(TARGET_BINARY_RELINK_FILES)) \
-+    orscmd init_second_stage.recovery ziptool.recovery
++LOCAL_REQUIRED_MODULES += $(filter-out twrp ueventd unzip servicemanager,$(TARGET_BINARY_RELINK_FILES)) \
++    orscmd init_second_stage.recovery ziptool.recovery servicemanager.recovery
  include $(BUILD_PHONY_PACKAGE)
  
  include $(CLEAR_VARS)
-@@ -464,7 +458,6 @@ LOCAL_REQUIRED_MODULES += init_second_stage.recovery \
+@@ -464,7 +461,6 @@ LOCAL_REQUIRED_MODULES += init_second_stage.recovery \
      reboot.recovery \
      plat_service_contexts \
      plat_hwservice_contexts \
@@ -524,7 +531,7 @@ index 9850845..23e6df8 100755
      vndservice_contexts \
      plat_keystore2_key_contexts \
      vendor_hwservice_contexts
-@@ -482,16 +475,7 @@ ifneq ($(TW_EXCLUDE_ENCRYPTED_BACKUPS),)
+@@ -482,16 +478,7 @@ ifneq ($(TW_EXCLUDE_ENCRYPTED_BACKUPS),)
      include $(BUILD_PREBUILT)
  endif
  
@@ -542,7 +549,7 @@ index 9850845..23e6df8 100755
  
  #TWRP App "placeholder"
  include $(CLEAR_VARS)
-@@ -528,7 +512,7 @@ ifneq ($(TW_EXCLUDE_TZDATA), true)
+@@ -528,7 +515,7 @@ ifneq ($(TW_EXCLUDE_TZDATA), true)
      LOCAL_MODULE_TAGS := optional
      LOCAL_MODULE_CLASS := ETC
      LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)/system/bin
