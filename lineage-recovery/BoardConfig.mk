@@ -50,7 +50,7 @@ TARGET_RECOVERY_DEVICE_DIRS := device/onn/100135925/lineage-recovery
 TARGET_RECOVERY_UI_LIB := librecovery_ui_default
 TARGET_RECOVERY_PIXEL_FORMAT := BGRA_8888
 TARGET_SCREEN_DENSITY := 160
-TARGET_RECOVERY_UI_SCREEN_WIDTH := 800
+# Use upstream's pre-rendered mdpi resources at the captured stock density.
 TARGET_USES_LOGD := true
 WITH_DEXPREOPT := false
 
