@@ -4,6 +4,8 @@
     <!-- Panel, input and doze settings from the exact TTA.43 product framework overlay. -->
     <!-- Float literals round-trip the shipped 32-bit resource values. -->
     <bool name="config_automatic_brightness_available">true</bool>
+    <integer name="config_autoBrightnessBrighteningLightDebounce">3500</integer>
+    <integer name="config_autoBrightnessDarkeningLightDebounce">3500</integer>
     <integer-array name="config_autoBrightnessLevels">
         <item>1</item>
         <item>5</item>
