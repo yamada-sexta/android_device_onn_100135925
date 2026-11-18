@@ -1,0 +1,6 @@
+# Lineage's own init.recovery.rc supplies all gadget/service/FunctionFS rules.
+# Match only the observed stock MTK controller and transport selection.
+on init
+    setprop sys.usb.configfs 1
+    setprop sys.usb.controller musb-hdrc
+    setprop sys.usb.ffs.aio_compat 0

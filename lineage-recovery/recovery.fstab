@@ -1,0 +1,5 @@
+# fstab v2: block device, mount point, type, mount flags, fs_mgr flags.
+# Initial recovery bring-up excludes userdata, metadata, misc and calibration.
+/dev/block/by-name/boot /boot emmc defaults slotselect
+/dev/block/by-name/dtbo /dtbo emmc defaults slotselect
+vendor /vendor ext4 ro wait,logical,slotselect
