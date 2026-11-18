@@ -2,4 +2,4 @@
 # Stock has no recovery partition. Keep slot handling explicit.
 /boot emmc /dev/block/by-name/boot flags=slotselect;backup=1;flashimg=1;display="Boot"
 /dtbo emmc /dev/block/by-name/dtbo flags=slotselect;backup=1;flashimg=1;display="DTBO"
-/vendor ext4 /dev/block/mapper/vendor flags=logical;slotselect;mounttodecrypt;backup=0;display="Vendor" fsflags=ro
+/vendor ext4 /dev/block/mapper/vendor flags=logical;slotselect;mounttodecrypt;backup=0;fsflags=ro;display="Vendor"

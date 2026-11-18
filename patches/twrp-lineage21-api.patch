@@ -13,10 +13,19 @@ index f20a551..2ee6628 100755
          "install/wipe_data.cpp",
          "install/set_metadata.cpp",
 diff --git a/Android.mk b/Android.mk
-index eb03c4b..2a6be49 100644
+index eb03c4b..7c02c50 100644
 --- a/Android.mk
 +++ b/Android.mk
-@@ -462,12 +462,10 @@ TWRP_REQUIRED_MODULES += \
+@@ -80,6 +80,8 @@ else
+ endif
+ 
+ LOCAL_STATIC_LIBRARIES += libavb libtwrpinstall libminadbd_services libinit libsnapshot_nobinder update_metadata-protos librecovery_utils libhealthhalutils
++LOCAL_STATIC_LIBRARIES += libsnapshot_cow libhealthshim android.hardware.health-V3-ndk
++LOCAL_SHARED_LIBRARIES += liblog libbinder_ndk libboot_control_client
+ LOCAL_SHARED_LIBRARIES += libfs_mgr libhardware android.hardware.boot@1.0 android.hardware.boot@1.1 android.hardware.boot@1.2 libprotobuf-cpp-lite liblp libutils libhidlbase android.hardware.health@2.0
+ LOCAL_C_INCLUDES += \
+     system/core/fs_mgr/libfs_avb/include/ \
+@@ -462,12 +464,10 @@ TWRP_REQUIRED_MODULES += \
      flash_image \
      mke2fs.conf \
      pigz \
@@ -30,7 +39,7 @@ index eb03c4b..2a6be49 100644
      simg2img_twrp \
      libbootloader_message \
      init.recovery.hlthchrg.rc \
-@@ -476,7 +474,7 @@ TWRP_REQUIRED_MODULES += \
+@@ -476,7 +476,7 @@ TWRP_REQUIRED_MODULES += \
      awk \
      toybox \
      toolbox \
@@ -39,7 +48,7 @@ index eb03c4b..2a6be49 100644
      plat_hwservice_contexts \
      vendor_hwservice_contexts \
      minadbd \
-@@ -486,14 +484,10 @@ TWRP_REQUIRED_MODULES += \
+@@ -486,14 +486,10 @@ TWRP_REQUIRED_MODULES += \
      privapp-permissions-twrpapp.xml \
      adbd_system_api_recovery \
      libsync.recovery \
@@ -54,7 +63,7 @@ index eb03c4b..2a6be49 100644
  
  ifneq ($(TW_EXCLUDE_TZDATA), true)
  TWRP_REQUIRED_MODULES += \
-@@ -588,7 +582,7 @@ ifneq ($(TW_EXCLUDE_DEFAULT_USB_INIT), true)
+@@ -588,7 +584,7 @@ ifneq ($(TW_EXCLUDE_DEFAULT_USB_INIT), true)
      TWRP_REQUIRED_MODULES += init.recovery.usb.rc
  endif
  ifeq ($(TWRP_INCLUDE_LOGCAT), true)
@@ -63,6 +72,21 @@ index eb03c4b..2a6be49 100644
      ifeq ($(TARGET_USES_LOGD), true)
          TWRP_REQUIRED_MODULES += logd libsysutils libnl init.recovery.logd.rc
      endif
+diff --git a/gui/partitionlist.cpp b/gui/partitionlist.cpp
+index 406dbbb..c2e63b0 100755
+--- a/gui/partitionlist.cpp
++++ b/gui/partitionlist.cpp
+@@ -274,8 +274,8 @@ void GUIPartitionList::NotifySelect(size_t item_selected)
+ 					mList.at(item_selected).selected = 0;
+ 				else
+ 					mList.at(item_selected).selected = 1;
+-					TWPartition* t_part = PartitionManager.Find_Partition_By_Path(mList.at(item_selected).Mount_Point);
+-					DataManager::SetValue("tw_is_slot_part", t_part != NULL ? (int) t_part->SlotSelect : 0);
++				TWPartition* t_part = PartitionManager.Find_Partition_By_Path(mList.at(item_selected).Mount_Point);
++				DataManager::SetValue("tw_is_slot_part", t_part != NULL ? (int) t_part->SlotSelect : 0);
+ 
+ 				int i;
+ 				string variablelist;
 diff --git a/install/wipe_data.cpp b/install/wipe_data.cpp
 index 02cf467..b78b711 100755
 --- a/install/wipe_data.cpp
@@ -282,6 +306,121 @@ index 45e2f4b..cf20156 100644
          "libminadbd_services",
          "libfusesideload",
          "librecovery_utils",
+diff --git a/minadbd/minadbd.cpp b/minadbd/minadbd.cpp
+index 83586a6..cfb1546 100755
+--- a/minadbd/minadbd.cpp
++++ b/minadbd/minadbd.cpp
+@@ -66,7 +66,6 @@ int main(int argc, char** argv) {
+   auth_required = false;
+   socket_access_allowed = false;
+ 
+-  init_transport_registration();
+   usb_init();
+ 
+     //VLOG(ADB) << "Event loop starting";
+diff --git a/minui/events.cpp b/minui/events.cpp
+index ddd6d60..9f5380e 100755
+--- a/minui/events.cpp
++++ b/minui/events.cpp
+@@ -283,6 +283,37 @@ int ev_get_input(int fd, uint32_t epevents, input_event* ev) {
+   return -1;
+ }
+ 
++#ifndef TW_USE_MINUI_WITH_DATA
++int ev_sync_sw_state(const ev_set_sw_callback& set_sw_cb) {
++  // Use unsigned long to match ioctl's parameter type.
++  unsigned long ev_bits[BITS_TO_LONGS(EV_MAX)];  // NOLINT
++  unsigned long sw_bits[BITS_TO_LONGS(SW_MAX)];  // NOLINT
++
++  for (size_t i = 0; i < g_ev_dev_count; ++i) {
++    memset(ev_bits, 0, sizeof(ev_bits));
++    memset(sw_bits, 0, sizeof(sw_bits));
++
++    if (ioctl(ev_fdinfo[i].fd, EVIOCGBIT(0, sizeof(ev_bits)), ev_bits) == -1) {
++      continue;
++    }
++    if (!test_bit(EV_SW, ev_bits)) {
++      continue;
++    }
++    if (ioctl(ev_fdinfo[i].fd, EVIOCGSW(sizeof(sw_bits)), sw_bits) == -1) {
++      continue;
++    }
++
++    for (int code = 0; code <= SW_MAX; code++) {
++      if (test_bit(code, sw_bits)) {
++        set_sw_cb(code, 1);
++      }
++    }
++  }
++
++  return 0;
++}
++#endif
++
+ #ifdef TW_USE_MINUI_WITH_DATA
+ int ev_sync_key_state(ev_set_key_callback set_key_cb, void* data) {
+ #else
+diff --git a/minui/graphics.cpp b/minui/graphics.cpp
+index 381aaf9..bb4da0b 100755
+--- a/minui/graphics.cpp
++++ b/minui/graphics.cpp
+@@ -678,34 +678,22 @@ int gr_init(std::initializer_list<GraphicsBackend> backends) {
+            ret);
+   }
+ 
+-  auto backend = std::unique_ptr<MinuiBackend>{ std::make_unique<MinuiBackendDrm>() };
+-  gr_draw = backend->Init();
+-
+-#ifdef MSM_BSP
+-    if (gr_draw) {
+-        printf("Using overlay graphics.\n");
+-    }
+-#endif
+-
+-
+-    if (!gr_draw) {
+-        backend = std::make_unique<MinuiBackendDrm>();
+-        gr_draw = backend->Init();
+-        if (gr_draw)
+-            printf("Using drm graphics.\n");
+-    }
+-
+-    if (!gr_draw) {
+-        backend = std::make_unique<MinuiBackendFbdev>();
+-        gr_draw = backend->Init();
+-        if (gr_draw)
+-            printf("Using fbdev graphics.\n");
++  std::unique_ptr<MinuiBackend> minui_backend;
++  for (GraphicsBackend backend : backends) {
++    minui_backend = create_backend(backend);
++    if (!minui_backend) {
++      printf("gr_init: minui_backend %d is a nullptr\n", backend);
++      continue;
+     }
++    gr_draw = minui_backend->Init();
++    if (gr_draw) break;
++  }
+ 
+   if (!gr_draw) {
+     return -1;
+   }
+ 
++  gr_backend = minui_backend.release();
+ 
+   int overscan_percent = android::base::GetIntProperty("ro.minui.overscan_percent", 0);
+   overscan_offset_x = gr_draw->width * overscan_percent / 100;
+diff --git a/minui/include/minui/minui.h b/minui/include/minui/minui.h
+index 19a11b4..aa9dd53 100755
+--- a/minui/include/minui/minui.h
++++ b/minui/include/minui/minui.h
+@@ -196,6 +196,7 @@ int ev_init(ev_callback input_cb);
+ #endif
+ int ev_add_fd(int fd, ev_callback cb);
+ int ev_sync_key_state(const ev_set_key_callback& set_key_cb);
++int ev_sync_sw_state(const ev_set_sw_callback& set_sw_cb);
+ #endif
+ void ev_exit();
+ void ev_iterate_available_keys(const std::function<void(int)>& f);
 diff --git a/minuitwrp/libminuitwrp_defaults.go b/minuitwrp/libminuitwrp_defaults.go
 index 8c738c5..b243746 100644
 --- a/minuitwrp/libminuitwrp_defaults.go
@@ -430,6 +569,19 @@ index b4d57b5..9c5ad3e 100644
      ],
  
      export_include_dirs: [
+diff --git a/twrp-functions.cpp b/twrp-functions.cpp
+index 6be85be..c4c65c8 100644
+--- a/twrp-functions.cpp
++++ b/twrp-functions.cpp
+@@ -48,7 +48,7 @@
+ #include "abx-functions.hpp"
+ #include "twcommon.h"
+ #include "gui/gui.hpp"
+-#include <fs_mgr_priv_boot_config.h>
++#include <libfstab/fstab_priv.h>
+ #ifndef BUILD_TWRPTAR_MAIN
+ #include "data.hpp"
+ #include "partitions.hpp"
 diff --git a/update_verifier/Android.bp b/update_verifier/Android.bp
 index 26ff530..aff9147 100644
 --- a/update_verifier/Android.bp
