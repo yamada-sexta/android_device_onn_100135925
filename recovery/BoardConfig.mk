@@ -27,7 +27,13 @@ BOARD_USES_RECOVERY_AS_BOOT := true
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 BOARD_PREBUILT_DTBIMAGE_DIR := .onn-stock-recovery
 BOARD_RAMDISK_USE_LZ4 := false
-BOARD_AVB_ENABLE := false
+# Normal LK loading follows stock vbmeta's chained boot descriptor. An unlocked
+# device can tolerate an untrusted development key, but not absent metadata.
+BOARD_AVB_ENABLE := true
+BOARD_AVB_BOOT_KEY_PATH := external/avb/test/data/testkey_rsa2048.pem
+BOARD_AVB_BOOT_ALGORITHM := SHA256_RSA2048
+BOARD_AVB_BOOT_ROLLBACK_INDEX := 0
+BOARD_AVB_BOOT_ROLLBACK_INDEX_LOCATION := 3
 
 TARGET_USERIMAGES_USE_EXT4 := true
 BOARD_USES_METADATA_PARTITION := true
