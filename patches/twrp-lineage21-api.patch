@@ -61,6 +61,15 @@
      simg2img_twrp \
      libbootloader_message \
      init.recovery.hlthchrg.rc \
+@@ -476,7 +474,7 @@
+     awk \
+     toybox \
+     toolbox \
+-    mkshrc_twrp \
++    mkshrc.recovery \
+     plat_hwservice_contexts \
+     vendor_hwservice_contexts \
+     minadbd \
 @@ -486,14 +484,10 @@
      privapp-permissions-twrpapp.xml \
      adbd_system_api_recovery \
@@ -164,7 +173,25 @@
      vndservice_contexts \
      plat_keystore2_key_contexts \
      vendor_hwservice_contexts
-@@ -528,7 +521,7 @@
+@@ -482,16 +475,7 @@
+     include $(BUILD_PREBUILT)
+ endif
+ 
+-ifeq ($(TW_USE_TOOLBOX), true)
+-   include $(CLEAR_VARS)
+-   LOCAL_MODULE := mkshrc_twrp
+-   LOCAL_MODULE_STEM := mkshrc
+-   LOCAL_MODULE_TAGS := optional
+-   LOCAL_MODULE_CLASS := ETC
+-   LOCAL_MODULE_PATH := $(TARGET_RECOVERY_ROOT_OUT)/system/etc
+-   LOCAL_SRC_FILES := $(LOCAL_MODULE)
+-   include $(BUILD_PREBUILT)
+-endif
++
+ 
+ #TWRP App "placeholder"
+ include $(CLEAR_VARS)
+@@ -528,7 +512,7 @@
      LOCAL_MODULE_TAGS := optional
      LOCAL_MODULE_CLASS := ETC
      LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)/system/bin

@@ -47,6 +47,8 @@ TARGET_SCREEN_WIDTH := 800
 TARGET_SCREEN_HEIGHT := 1280
 TARGET_RECOVERY_PIXEL_FORMAT := BGRA_8888
 TW_EXCLUDE_DEFAULT_USB_INIT := true
+# Initial profile exposes ADB only; MTP needs its own storage/gadget acceptance.
+TW_EXCLUDE_MTP := true
 TW_EXCLUDE_TWRPAPP := true
 TW_EXCLUDE_NANO := true
 TW_EXCLUDE_BASH := true
@@ -57,6 +59,8 @@ TW_SKIP_ADDITIONAL_FSTAB := true
 TW_DEVICE_VERSION := onn-bringup-1
 TWRP_INCLUDE_LOGCAT := true
 TARGET_USES_LOGD := true
+# Recovery contains no framework/apps to dex-preopt.
+WITH_DEXPREOPT := false
 
 # First runtime image deliberately excludes userdata and its automatic settings/
 # script/decryption path. FBE and writable storage need a subsequent bound trial.
