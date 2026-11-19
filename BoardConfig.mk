@@ -7,6 +7,9 @@ else ifeq ($(TARGET_PRODUCT),lineage_recovery_100135925)
 include device/onn/100135925/lineage-recovery/combined/BoardConfig.mk
 else ifneq (,$(filter lineage_100135925_a16 lineage_100135925_a17,$(TARGET_PRODUCT)))
 include device/onn/100135925/android16/BoardConfig.mk
+ifeq ($(TARGET_PRODUCT),lineage_100135925_a17)
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/onn/100135925/sepolicy/stock
+endif
 else
 # First framework experiment: reuse upstream ARM64 GSI architecture defaults.
 # This does not construct or replace boot, DTBO, recovery, or vendor images.
@@ -29,5 +32,7 @@ TARGET_SYSTEM_PROP += device/onn/100135925/system.prop
 TARGET_USES_PREBUILT_VENDOR_SEPOLICY := true
 
 # Permit the physical-userdata guard to distinguish normal boots from DSU.
-SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/onn/100135925/sepolicy/private
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += \
+    device/onn/100135925/sepolicy/private \
+    device/onn/100135925/sepolicy/stock
 endif
