@@ -1,0 +1,20 @@
+--- a/fastboot/device/variables.cpp
++++ b/fastboot/device/variables.cpp
+@@ -245,11 +245,12 @@
+         *message = "Device has no slots";
+         return false;
+     }
+-    if (boot_control_hal->IsSlotMarkedSuccessful(slot).value_or(false)) {
+-        *message = "no";
+-    } else {
+-        *message = "yes";
+-    }
++    auto successful = boot_control_hal->IsSlotMarkedSuccessful(slot);
++    if (!successful.has_value()) {
++        *message = "Unable to query slot success";
++        return false;
++    }
++    *message = *successful ? "yes" : "no";
+     return true;
+ }
+ 
