@@ -1,0 +1,22 @@
+diff --git a/services/core/java/com/android/server/display/DisplayDeviceConfig.java b/services/core/java/com/android/server/display/DisplayDeviceConfig.java
+--- a/services/core/java/com/android/server/display/DisplayDeviceConfig.java
++++ b/services/core/java/com/android/server/display/DisplayDeviceConfig.java
+@@ -2080,2 +2080,8 @@
+         loadAutoBrightnessAvailableFromConfigXml();
++        // Resource-only displays need the same debounce initialization as DDC displays.
++        loadAutoBrightnessBrighteningLightDebounce(null);
++        loadAutoBrightnessDarkeningLightDebounce(null);
++        // Idle values fall back to the interactive values loaded above.
++        loadAutoBrightnessBrighteningLightDebounceIdle(null);
++        loadAutoBrightnessDarkeningLightDebounceIdle(null);
+         loadRefreshRateSetting(null);
+diff --git a/services/tests/displayservicetests/src/com/android/server/display/DisplayDeviceConfigTest.java b/services/tests/displayservicetests/src/com/android/server/display/DisplayDeviceConfigTest.java
+--- a/services/tests/displayservicetests/src/com/android/server/display/DisplayDeviceConfigTest.java
++++ b/services/tests/displayservicetests/src/com/android/server/display/DisplayDeviceConfigTest.java
+@@ -370,2 +370,6 @@
+         verifyConfigValuesFromConfigResource();
++        assertEquals(3000, mDisplayDeviceConfig.getAutoBrightnessBrighteningLightDebounce());
++        assertEquals(4000, mDisplayDeviceConfig.getAutoBrightnessDarkeningLightDebounce());
++        assertEquals(3000, mDisplayDeviceConfig.getAutoBrightnessBrighteningLightDebounceIdle());
++        assertEquals(4000, mDisplayDeviceConfig.getAutoBrightnessDarkeningLightDebounceIdle());
+     }
