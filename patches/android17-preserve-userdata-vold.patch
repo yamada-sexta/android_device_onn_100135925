@@ -1,0 +1,172 @@
+diff --git a/Android.bp b/Android.bp
+index 3e7cae7..a4661b9 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -110,6 +110,13 @@ vintf_fragment {
+ // Static library factored out to support testing
+ cc_library_static {
+     name: "libvold",
++    cflags: select(soong_config_variable("onn_100135925", "preserve_storage_on_mount_failure"), {
++        true: ["-DONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE"],
++        default: [],
++    }) + select(soong_config_variable("onn_100135925", "hold_native_checkpoint"), {
++        true: ["-DONN_HOLD_NATIVE_CHECKPOINT"],
++        default: [],
++    }),
+     defaults: [
+         "vold_default_flags",
+         "vold_default_libs",
+diff --git a/Checkpoint.cpp b/Checkpoint.cpp
+index 4de3039..12dc7e8 100644
+--- a/Checkpoint.cpp
++++ b/Checkpoint.cpp
+@@ -260,6 +260,12 @@ Status cp_commitChanges() {
+
+     std::lock_guard<std::mutex> lock(isCheckpointingLock);
+
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++    if (isCheckpointing) {
++        LOG(WARNING) << "Holding userdata checkpoint for the native onn trial";
++        return Status::ok();
++    }
++#endif
+     if (android::base::GetProperty("persist.vold.dont_commit_checkpoint", "0") == "1") {
+         LOG(WARNING)
+                 << "NOT COMMITTING CHECKPOINT BECAUSE persist.vold.dont_commit_checkpoint IS 1";
+@@ -411,6 +417,15 @@ bool cp_needsCheckpoint() {
+     return NeedsCheckpoint();
+ }
+
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++bool cp_nativeTrialArmed() {
++    std::string marker;
++    // A single recorded trial decrements 2 to 1 before the late mount.
++    return android::base::ReadFileToString(kMetadataCPFile, &marker) && marker == "1" &&
++           cp_needsCheckpoint();
++}
++#endif
++
+ Status cp_isCheckpointing(bool& result) {
+     std::lock_guard<std::mutex> lock(isCheckpointingLock);
+     if (!needsCheckpointWasCalled) {
+@@ -429,15 +444,21 @@ const uint32_t max_msleeptime = 3600000;   // 1 h
+ const std::string kMinFreeBytesProp = "ro.sys.cp_min_free_bytes";
+ const uint64_t min_free_bytes_default = 100 * (1 << 20);  // 100 MiB
+
++#ifndef ONN_HOLD_NATIVE_CHECKPOINT
+ const std::string kCommitOnFullProp = "ro.sys.cp_commit_on_full";
+ const bool commit_on_full_default = true;
++#endif
+
+ static void cp_healthDaemon(std::string mnt_pnt, std::string blk_device, bool is_fs_cp) {
+     struct statvfs data;
+     uint32_t msleeptime = GetUintProperty(kSleepTimeProp, msleeptime_default, max_msleeptime);
+     uint64_t min_free_bytes =
+             GetUintProperty(kMinFreeBytesProp, min_free_bytes_default, (uint64_t)-1);
+-    bool commit_on_full = GetBoolProperty(kCommitOnFullProp, commit_on_full_default);
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++    constexpr bool commit_on_full = false;
++#else
++    const bool commit_on_full = GetBoolProperty(kCommitOnFullProp, commit_on_full_default);
++#endif
+
+     auto keepLooping = []() -> bool {
+         // Need to lock to read needsCheckpointWasCalled and isCheckpointing, but we don't need to
+@@ -488,14 +509,21 @@ static void cp_healthDaemon(std::string mnt_pnt, std::string blk_device, bool is
+ Status cp_prepareCheckpoint() {
+     // Log to notify CTS - see b/137924328 for context
+     LOG(INFO) << "cp_prepareCheckpoint called";
+-    std::lock_guard<std::mutex> lock(isCheckpointingLock);
++    std::unique_lock<std::mutex> lock(isCheckpointingLock);
+     if (!NeedsCheckpoint()) {
+         return Status::ok();
+     }
+
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++    bool data_checkpoint_active = false;
++#endif
+     Fstab mounts;
+     if (!ReadFstabFromFile("/proc/mounts", &mounts)) {
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++        mounts.clear();
++#else
+         return error(EINVAL, "Failed to get /proc/mounts");
++#endif
+     }
+
+     for (const auto& mount_rec : mounts) {
+@@ -524,6 +552,12 @@ Status cp_prepareCheckpoint() {
+                       << nanoseconds_to_milliseconds(time) << "ms for checkpoint";
+
+             isBow &= setBowState(mount_rec.blk_device, "1");
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++            if (mount_rec.mount_point == "/data") {
++                data_checkpoint_active = isBow;
++                if (!data_checkpoint_active) break;
++            }
++#endif
+         }
+         if (fstab_rec->fs_mgr_flags.checkpoint_blk || fstab_rec->fs_mgr_flags.checkpoint_fs) {
+             std::thread(cp_healthDaemon, std::string(mount_rec.mount_point),
+@@ -532,6 +566,14 @@ Status cp_prepareCheckpoint() {
+                     .detach();
+         }
+     }
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++    if (!data_checkpoint_active) {
++        LOG(ERROR) << "Userdata block checkpoint did not activate for the native onn trial";
++        lock.unlock();
++        cp_abortChanges("checkpoint,native_trial_unavailable", false);
++        return error(EIO, "Userdata block checkpoint did not activate");
++    }
++#endif
+     return Status::ok();
+ }
+
+diff --git a/Checkpoint.h b/Checkpoint.h
+index 783ccb5..f5239c7 100644
+--- a/Checkpoint.h
++++ b/Checkpoint.h
+@@ -39,6 +39,9 @@ void cp_abortChanges(const std::string& message, bool retry);
+ bool cp_needsRollback();
+
+ bool cp_needsCheckpoint();
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++bool cp_nativeTrialArmed();
++#endif
+
+ android::binder::Status cp_isCheckpointing(bool& result);
+
+diff --git a/MetadataCrypt.cpp b/MetadataCrypt.cpp
+index e435d7d..a873622 100644
+--- a/MetadataCrypt.cpp
++++ b/MetadataCrypt.cpp
+@@ -349,6 +349,12 @@ bool fscrypt_mount_metadata_encrypted(const std::string& blk_device, const std::
+         return false;
+     }
+
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++    if (mount_point == "/data" && !android::vold::cp_nativeTrialArmed()) {
++        LOG(ERROR) << "Refusing encrypted /data mount without an armed native onn trial";
++        return false;
++    }
++#endif
+     auto default_metadata_key_dir = data_rec->metadata_key_dir;
+     auto use_subdirs = false;
+     if (!user_devices.empty() &&
+@@ -429,7 +435,15 @@ bool fscrypt_mount_metadata_encrypted(const std::string& blk_device, const std::
+     }
+
+     LOG(DEBUG) << "Mounting metadata-encrypted filesystem:" << mount_point;
++#ifdef ONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE
++    if (!mount_via_fs_mgr(mount_point.c_str(), crypto_blkdev.c_str(), needs_encrypt) &&
++        mount_point == "/data") {
++        LOG(ERROR) << "Encrypted /data mount failed before reporting userdata ready";
++        return false;
++    }
++#else
+     mount_via_fs_mgr(mount_point.c_str(), crypto_blkdev.c_str(), needs_encrypt);
++#endif
+
+     // Record that there's at least one fstab entry with metadata encryption
+     if (!android::base::SetProperty("ro.crypto.metadata.enabled", "true")) {
