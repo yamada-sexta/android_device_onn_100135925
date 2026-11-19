@@ -1,0 +1,15 @@
+diff --git a/tests/tests/content/Android.bp b/tests/tests/content/Android.bp
+index 105850865..3d6358698 100644
+--- a/tests/tests/content/Android.bp
++++ b/tests/tests/content/Android.bp
+@@ -223,6 +223,10 @@ android_test {
+ 
+ android_test {
+     name: "CtsPackageManagerTestCases",
++    enabled: select(soong_config_variable("onn_100135925", "skip_cts_package_manager_test"), {
++        true: false,
++        default: true,
++    }),
+     team: "trendy_team_framework_android_packages",
+     defaults: ["cts_content_defaults"],
+ 

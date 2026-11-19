@@ -1,0 +1,137 @@
+diff --git a/guest/pvmfw/Android.bp b/guest/pvmfw/Android.bp
+index d1e3af8..ad2ecd8 100644
+--- a/guest/pvmfw/Android.bp
++++ b/guest/pvmfw/Android.bp
+@@ -594,14 +594,24 @@ bootimg {
+     avb_private_key: ":pvmfw_sign_key",
+ }
+ 
++// The desktop firmware needs Trusty images supplied by desktop products.
++AVF_USE_PVMFW_DESKTOP = select(soong_config_variable("avf", "avf_use_pvmfw_desktop"), {
++    true: true,
++    default: false,
++})
++
+ // TODO(b/433248882): Unify pvmfw_desktop & pvmfw before release.
+ rust_ffi_static {
+     name: "libpvmfw_desktop",
++    enabled: AVF_USE_PVMFW_DESKTOP,
+     defaults: ["libpvmfw.defaults"],
+-    srcs: [
+-        ":desktop_trusty_kernel_digest",
+-        ":desktop_trusty_ext_boot_kernel_digest",
+-    ],
++    srcs: select(soong_config_variable("avf", "avf_use_pvmfw_desktop"), {
++        true: [
++            ":desktop_trusty_kernel_digest",
++            ":desktop_trusty_ext_boot_kernel_digest",
++        ],
++        default: [],
++    }),
+     // This enables pvmfw_desktop to be built with a different set of features.
+     features: [
+         "platform_has_desktop_trusty",
+@@ -611,6 +621,7 @@ rust_ffi_static {
+ 
+ cc_binary {
+     name: "pvmfw_desktop",
++    enabled: AVF_USE_PVMFW_DESKTOP,
+     defaults: ["pvmfw.defaults"],
+     static_libs: ["libpvmfw_desktop"],
+ }
+@@ -622,10 +633,10 @@ raw_binary {
+     enabled: false,
+     target: {
+         android_arm64: {
+-            enabled: true,
++            enabled: AVF_USE_PVMFW_DESKTOP,
+         },
+         android_x86_64: {
+-            enabled: true,
++            enabled: AVF_USE_PVMFW_DESKTOP,
+         },
+     },
+ }
+diff --git a/guest/pvmfw/avb/Android.bp b/guest/pvmfw/avb/Android.bp
+index d59c192..d380bff 100644
+--- a/guest/pvmfw/avb/Android.bp
++++ b/guest/pvmfw/avb/Android.bp
+@@ -83,10 +83,16 @@ rust_test {
+     arch: {
+         // Microdroid kernel is only available in these architectures.
+         arm64: {
+-            enabled: true,
++            enabled: select(soong_config_variable("onn_100135925", "skip_trusty_vm_tests"), {
++                true: false,
++                default: true,
++            }),
+         },
+         x86_64: {
+-            enabled: true,
++            enabled: select(soong_config_variable("onn_100135925", "skip_trusty_vm_tests"), {
++                true: false,
++                default: true,
++            }),
+         },
+     },
+ }
+diff --git a/build/microdroid/initrd/Android.bp b/build/microdroid/initrd/Android.bp
+index d9aa108..bab3460 100644
+--- a/build/microdroid/initrd/Android.bp
++++ b/build/microdroid/initrd/Android.bp
+@@ -62,8 +62,15 @@ java_genrule {
+     cmd: "cat $(in) > $(out)",
+ }
+ 
++// ARM-only products leave the x86_64 guest GKI prebuilts outside their source scope.
++MICRODROID_BUILD_GKI_X86_64 = select(soong_config_variable("onn_100135925", "arm_microdroid_only"), {
++    true: false,
++    default: true,
++})
++
+ java_genrule {
+     name: "microdroid_gki-android15-6.6_initrd_gen_x86_64",
++    enabled: MICRODROID_BUILD_GKI_X86_64,
+     srcs: [
+         ":microdroid_ramdisk",
+         ":microdroid_first_stage_ramdisk",
+@@ -75,6 +82,7 @@ java_genrule {
+ 
+ java_genrule {
+     name: "microdroid_gki-android16-6.12_initrd_gen_x86_64",
++    enabled: MICRODROID_BUILD_GKI_X86_64,
+     srcs: [
+         ":microdroid_ramdisk",
+         ":microdroid_first_stage_ramdisk",
+@@ -167,6 +175,7 @@ java_genrule {
+ 
+ java_genrule {
+     name: "microdroid_gki-android15-6.6_initrd_debuggable_x86_64",
++    enabled: MICRODROID_BUILD_GKI_X86_64,
+     tools: ["initrd_bootconfig"],
+     srcs: [
+         ":microdroid_gki-android15-6.6_initrd_gen_x86_64",
+@@ -178,6 +187,7 @@ java_genrule {
+ 
+ java_genrule {
+     name: "microdroid_gki-android16-6.12_initrd_debuggable_x86_64",
++    enabled: MICRODROID_BUILD_GKI_X86_64,
+     tools: ["initrd_bootconfig"],
+     srcs: [
+         ":microdroid_gki-android16-6.12_initrd_gen_x86_64",
+@@ -244,6 +254,7 @@ java_genrule {
+ 
+ java_genrule {
+     name: "microdroid_gki-android15-6.6_initrd_normal_x86_64",
++    enabled: MICRODROID_BUILD_GKI_X86_64,
+     tools: ["initrd_bootconfig"],
+     srcs: [
+         ":microdroid_gki-android15-6.6_initrd_gen_x86_64",
+@@ -255,6 +266,7 @@ java_genrule {
+ 
+ java_genrule {
+     name: "microdroid_gki-android16-6.12_initrd_normal_x86_64",
++    enabled: MICRODROID_BUILD_GKI_X86_64,
+     tools: ["initrd_bootconfig"],
+     srcs: [
+         ":microdroid_gki-android16-6.12_initrd_gen_x86_64",

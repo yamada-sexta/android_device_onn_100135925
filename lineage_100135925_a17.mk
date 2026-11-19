@@ -7,8 +7,18 @@ PRODUCT_NAME := lineage_100135925_a17
 # The onn system image is defined by this product's Make package list.
 BUILDING_LINEAGE_GSI := true
 
-# The root Blueprint defines only aggregate platform test bundles.
-PRODUCT_SOURCE_ROOT_DIRS += -platform_testing/Android.bp
+# These Blueprints define only host test targets and aggregate test bundles.
+PRODUCT_SOURCE_ROOT_DIRS += \
+    -cts/hostsidetests/devicepolicy/Android.bp \
+    -platform_testing/Android.bp
+$(call soong_config_set_bool,onn_100135925,skip_cts_package_manager_test,true)
+
+# Only the ARM guest variants are selected by this tablet product.
+$(call soong_config_set_bool,onn_100135925,arm_microdroid_only,true)
+
+# The stock kernel and vendor do not expose the Trusty VM test interfaces.
+PRODUCT_SOURCE_ROOT_DIRS += -packages/modules/Virtualization/guest/trusty/test_vm/
+$(call soong_config_set_bool,onn_100135925,skip_trusty_vm_tests,true)
 
 $(call soong_config_set_bool,onn_100135925,stock_a17_bpf,true)
 

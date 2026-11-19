@@ -1,0 +1,16 @@
+diff --git a/treble/vintf/Android.bp b/treble/vintf/Android.bp
+index 1c58237..f4bcfd4 100644
+--- a/treble/vintf/Android.bp
++++ b/treble/vintf/Android.bp
+@@ -117,7 +117,10 @@ cc_test {
+     enabled: false,
+     arch: {
+         arm64: {
+-            enabled: true,
++            enabled: select(soong_config_variable("onn_100135925", "skip_trusty_vm_tests"), {
++                true: false,
++                default: true,
++            }),
+         },
+     },
+ }
