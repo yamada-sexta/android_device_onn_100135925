@@ -1,0 +1,12 @@
+diff --git a/gsi_system_ext.mk b/gsi_system_ext.mk
+index d1b9078..2d3e082 100644
+--- a/gsi_system_ext.mk
++++ b/gsi_system_ext.mk
+@@ -44,5 +44,7 @@ PRODUCT_PACKAGES += \
+ # Install a copy of the debug policy to the system_ext partition, and allow
+ # init-second-stage to load debug policy from system_ext.
+ # This option is only meant to be set by compliance GSI targets.
++ifneq ($(TARGET_PRODUCT),lineage_100135925_a17)
+ PRODUCT_INSTALL_DEBUG_POLICY_TO_SYSTEM_EXT := true
+ PRODUCT_PACKAGES += system_ext_userdebug_plat_sepolicy.cil
++endif

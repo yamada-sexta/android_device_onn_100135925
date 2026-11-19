@@ -12,6 +12,7 @@ PRODUCT_SOURCE_ROOT_DIRS += \
     -cts/hostsidetests/devicepolicy/Android.bp \
     -platform_testing/Android.bp
 $(call soong_config_set_bool,onn_100135925,skip_cts_package_manager_test,true)
+$(call soong_config_set_bool,onn_100135925,skip_checkinput_bundle,true)
 $(call soong_config_set_bool,onn_100135925,skip_legacy_sdk_sample_archive,true)
 
 # This tablet does not install the Automotive framework APEX.
