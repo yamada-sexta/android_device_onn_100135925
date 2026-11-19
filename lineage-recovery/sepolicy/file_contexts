@@ -1,2 +1,6 @@
 # Verified stock misc partition; init writes BCB here for recovery/bootloader.
 /dev/block/mmcblk0p1 u:object_r:misc_block_device:s0
+# Verified by-name targets and capacities; fastbootd uses platform typed access.
+/dev/block/mmcblk0p25 u:object_r:boot_block_device:s0
+/dev/block/mmcblk0p41 u:object_r:boot_block_device:s0
+/dev/block/mmcblk0p46 u:object_r:super_block_device:s0
