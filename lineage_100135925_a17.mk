@@ -3,6 +3,11 @@
 $(call inherit-product, device/onn/100135925/lineage_100135925_a16.mk)
 PRODUCT_NAME := lineage_100135925_a17
 
+# Product properties load after the retained ODM default of "none".
+ifeq ($(TARGET_BUILD_VARIANT),userdebug)
+PRODUCT_PRODUCT_PROPERTIES += persist.sys.usb.config=adb
+endif
+
 # Match Lineage's GSI release flag for the inherited configuration.
 # The onn system image is defined by this product's Make package list.
 BUILDING_LINEAGE_GSI := true
