@@ -5,6 +5,8 @@ else ifeq ($(TARGET_PRODUCT),lineage_recovery_trial_100135925)
 include device/onn/100135925/lineage-recovery/BoardConfig.mk
 else ifeq ($(TARGET_PRODUCT),lineage_recovery_100135925)
 include device/onn/100135925/lineage-recovery/combined/BoardConfig.mk
+else ifeq ($(TARGET_PRODUCT),lineage_100135925_a16)
+include device/onn/100135925/android16/BoardConfig.mk
 else
 # First framework experiment: reuse upstream ARM64 GSI architecture defaults.
 # This does not construct or replace boot, DTBO, recovery, or vendor images.
