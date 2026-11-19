@@ -2,4 +2,7 @@
 /dev/block/by-name/boot /boot emmc defaults slotselect
 /dev/block/by-name/dtbo /dtbo emmc defaults slotselect
 /dev/block/by-name/misc /misc emmc defaults defaults
+# Required by fs_mgr GetSystemRoot and recovery dm_find_system. Declaration
+# only: no first_stage_mount/auto-mount or writable filesystem flags.
+system /system ext4 ro wait,logical,slotselect
 vendor /vendor ext4 ro wait,logical,slotselect
