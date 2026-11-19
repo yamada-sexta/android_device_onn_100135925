@@ -1,0 +1,16 @@
+recovery_only(`
+  # The Lineage in-process volume manager listens for kernel block uevents.
+  # Its socket(PF_NETLINK, SOCK_DGRAM, NETLINK_KOBJECT_UEVENT) failed with
+  # EACCES on the enforcing first boot. Match the platform vold socket rule.
+  allow recovery self:netlink_kobject_uevent_socket create_socket_perms_no_ioctl;
+
+  # BatteryMonitor traverses the now correctly labeled supply directories.
+  # Platform recovery already permits file reads, but not directory traversal.
+  r_dir_file(recovery, sysfs_batteryinfo)
+
+  # Recovery reads previous kernel logs when preparing its diagnostic log.
+  r_dir_file(recovery, pstorefs)
+
+  # The retained legacy charger uses an alarm timer while recovery is active.
+  allow charger self:global_capability2_class_set wake_alarm;
+')

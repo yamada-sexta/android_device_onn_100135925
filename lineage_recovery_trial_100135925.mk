@@ -33,3 +33,13 @@ TARGET_FORCE_OTA_PACKAGE := false
 
 PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1 ro.adb.secure.recovery=1
 PRODUCT_COPY_FILES += .onn-stock-recovery/adb_keys:root/adb_keys
+
+# Supply the same upstream version values as a full Lineage product without
+# inheriting its unrelated apps/services into this minimal recovery product.
+# LINEAGE_BUILD also selects common product policy, including permissive
+# userdebug recovery. Scope it to version evaluation, then restore its input.
+# The build system emits the resulting version properties itself.
+onn_recovery_saved_lineage_build := $(LINEAGE_BUILD)
+LINEAGE_BUILD := $(PRODUCT_DEVICE)
+include vendor/lineage/config/version.mk
+LINEAGE_BUILD := $(onn_recovery_saved_lineage_build)

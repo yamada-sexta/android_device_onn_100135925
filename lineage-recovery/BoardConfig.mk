@@ -48,10 +48,16 @@ BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
 TARGET_RECOVERY_FSTAB := device/onn/100135925/lineage-recovery/recovery.fstab
 TARGET_RECOVERY_DEVICE_DIRS := device/onn/100135925/lineage-recovery
 TARGET_RECOVERY_UI_LIB := librecovery_ui_default
+# Preserve the first user-verified display format. Minui names describe pixel
+# packing; framebuffer channel-offset reports alone do not determine this value.
 TARGET_RECOVERY_PIXEL_FORMAT := BGRA_8888
 TARGET_SCREEN_DENSITY := 160
 # Use upstream's pre-rendered mdpi resources at the captured stock density.
 TARGET_USES_LOGD := true
 WITH_DEXPREOPT := false
+
+# Only these recovery products build this policy; native LOS retains its
+# accepted system/vendor policy and the original kernel/vendor stack.
+BOARD_VENDOR_SEPOLICY_DIRS += device/onn/100135925/lineage-recovery/sepolicy
 
 include vendor/lineage/config/BoardConfigSoong.mk
