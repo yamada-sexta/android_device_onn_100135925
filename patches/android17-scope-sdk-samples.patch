@@ -1,0 +1,45 @@
+diff --git a/Android.bp b/Android.bp
+index 4d9a486..b9c2edb 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -45,12 +45,36 @@ genrule {
+     }),
+ }
+ 
++// Tool dependencies are collected even for disabled genrules.
++soong_config_module_type {
++    name: "onn_sdk_sample_archive_genrule_defaults",
++    module_type: "genrule_defaults",
++    config_namespace: "onn_100135925",
++    bool_variables: ["skip_legacy_sdk_sample_archive"],
++    properties: ["tools"],
++}
++
++onn_sdk_sample_archive_genrule_defaults {
++    name: "sdk_sample_archive_tools",
++    soong_config_variables: {
++        skip_legacy_sdk_sample_archive: {
++            conditions_default: {
++                tools: [
++                    "sdk_clean",
++                    "soong_zip",
++                ],
++            },
++        },
++    },
++}
++
+ genrule {
+     name: "sdk_repo_sample_legacy_zip",
+-    tools: [
+-        "sdk_clean",
+-        "soong_zip",
+-    ],
++    defaults: ["sdk_sample_archive_tools"],
++    enabled: select(soong_config_variable("onn_100135925", "skip_legacy_sdk_sample_archive"), {
++        true: false,
++        default: true,
++    }),
+     out: ["sdk_repo_sample_legacy.zip"],
+     srcs: [
+         ":sdk_samples_source_properties",

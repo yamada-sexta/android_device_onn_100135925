@@ -12,6 +12,10 @@ PRODUCT_SOURCE_ROOT_DIRS += \
     -cts/hostsidetests/devicepolicy/Android.bp \
     -platform_testing/Android.bp
 $(call soong_config_set_bool,onn_100135925,skip_cts_package_manager_test,true)
+$(call soong_config_set_bool,onn_100135925,skip_legacy_sdk_sample_archive,true)
+
+# This tablet does not install the Automotive framework APEX.
+$(call soong_config_set_bool,onn_100135925,skip_car_framework_apex,true)
 
 # Only the ARM guest variants are selected by this tablet product.
 $(call soong_config_set_bool,onn_100135925,arm_microdroid_only,true)
@@ -19,6 +23,8 @@ $(call soong_config_set_bool,onn_100135925,arm_microdroid_only,true)
 # The stock kernel and vendor do not expose the Trusty VM test interfaces.
 PRODUCT_SOURCE_ROOT_DIRS += -packages/modules/Virtualization/guest/trusty/test_vm/
 $(call soong_config_set_bool,onn_100135925,skip_trusty_vm_tests,true)
+# The product retains the stock trusted firmware.
+$(call soong_config_set_bool,onn_100135925,skip_trusty_firmware_build,true)
 
 $(call soong_config_set_bool,onn_100135925,stock_a17_bpf,true)
 

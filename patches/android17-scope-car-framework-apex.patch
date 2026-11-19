@@ -1,0 +1,44 @@
+diff --git a/apex_car_framework/Android.bp b/apex_car_framework/Android.bp
+index 6e621ed..60c8122 100644
+--- a/apex_car_framework/Android.bp
++++ b/apex_car_framework/Android.bp
+@@ -17,8 +17,15 @@ package {
+     default_applicable_licenses: ["Android-Apache-2.0"],
+ }
+ 
++// Separate the Automotive bundle from products that only use shared libraries.
++CAR_FRAMEWORK_APEX_ENABLED = select(soong_config_variable("onn_100135925", "skip_car_framework_apex"), {
++    true: false,
++    default: true,
++})
++
+ apex {
+     name: "com.android.car.framework",
++    enabled: CAR_FRAMEWORK_APEX_ENABLED,
+     defaults: ["com.android.car.framework-defaults"],
+     manifest: "apex_manifest.json",
+ }
+@@ -64,13 +71,21 @@ android_app_certificate {
+ 
+ systemserverclasspath_fragment {
+     name: "com.android.car.framework-systemserverclasspath-fragment",
+-    contents: ["car-frameworks-service-module"],
++    enabled: CAR_FRAMEWORK_APEX_ENABLED,
++    contents: select(soong_config_variable("onn_100135925", "skip_car_framework_apex"), {
++        true: [],
++        default: ["car-frameworks-service-module"],
++    }),
+     apex_available: ["com.android.car.framework"],
+ }
+ 
+ bootclasspath_fragment {
+     name: "com.android.car.framework-bootclasspath-fragment",
+-    contents: ["android.car-module"],
++    enabled: CAR_FRAMEWORK_APEX_ENABLED,
++    contents: select(soong_config_variable("onn_100135925", "skip_car_framework_apex"), {
++        true: [],
++        default: ["android.car-module"],
++    }),
+     apex_available: ["com.android.car.framework"],
+ 
+     // The bootclasspath_fragments that provide APIs on which this depends.

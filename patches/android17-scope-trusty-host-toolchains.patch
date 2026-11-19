@@ -1,0 +1,15 @@
+diff --git a/Android.bp b/Android.bp
+index 6737260d..0ceb966b 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -660,6 +660,10 @@ filegroup {
+ 
+ dirgroup {
+     name: "trusty_dirgroup_prebuilts_clang_host_linux-x86",
++    enabled: select(soong_config_variable("onn_100135925", "skip_trusty_firmware_build"), {
++        true: false,
++        default: true,
++    }),
+     dirs: [
+         "clang-r547379",
+         "clang-r563880c",
