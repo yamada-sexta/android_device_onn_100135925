@@ -1,0 +1,44 @@
+diff --git a/Android.bp b/Android.bp
+--- a/Android.bp
++++ b/Android.bp
+@@ -62,7 +62,10 @@
+     local_include_dirs: ["include/"],
+     cflags: [
+         "-D_FILE_OFFSET_BITS=64",
+-    ],
++    ] + select(soong_config_variable("onn_100135925", "preserve_storage_on_mount_failure"), {
++        true: ["-DONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE"],
++        default: [],
++    }),
+     srcs: [
+         "blockdev.cpp",
+         "file_wait.cpp",
+diff --git a/fs_mgr.cpp b/fs_mgr.cpp
+--- a/fs_mgr.cpp
++++ b/fs_mgr.cpp
+@@ -1680,6 +1680,12 @@
+                 }
+                 encryptable = status;
+                 if (status == FS_MGR_MNTALL_DEV_NEEDS_METADATA_ENCRYPTION) {
++#ifdef ONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE
++                    if (attempted_entry.mount_point == "/data") {
++                        LERROR << "Refusing to initialize metadata encryption on retained /data";
++                        return FS_MGR_MNTALL_FAIL;
++                    }
++#endif
+                     fs_mgr_set_blk_ro(attempted_entry.blk_device, false);
+                     if (!call_vdc({"cryptfs", "encryptFstab", attempted_entry.blk_device,
+                                    attempted_entry.mount_point, wiped ? "true" : "false",
+@@ -1713,6 +1719,12 @@
+         wiped = partition_wiped(current_entry.blk_device.c_str());
+         if (mount_errno != EBUSY && mount_errno != EACCES &&
+             current_entry.fs_mgr_flags.formattable && (wiped || encryption_interrupted)) {
++#ifdef ONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE
++            if (current_entry.mount_point == "/data" || current_entry.mount_point == "/metadata") {
++                LERROR << "Refusing automatic format of retained " << current_entry.mount_point;
++                return FS_MGR_MNTALL_FAIL;
++            }
++#endif
+             // current_entry and attempted_entry point at the same partition, but sometimes
+             // at two different lines in the fstab.  Use current_entry for formatting
+             // as that is the preferred one.

@@ -29,6 +29,9 @@ $(call soong_config_set_bool,onn_100135925,skip_trusty_firmware_build,true)
 
 $(call soong_config_set_bool,onn_100135925,stock_a17_bpf,true)
 
+# First native trials must preserve the installed userdata and its metadata.
+$(call soong_config_set_bool,onn_100135925,preserve_storage_on_mount_failure,true)
+
 PRODUCT_PACKAGES += \
     onn_legacy_fcm5 \
     onn_legacy_fcm6_hals
