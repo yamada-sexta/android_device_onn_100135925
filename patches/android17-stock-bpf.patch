@@ -1,0 +1,99 @@
+diff --git a/bpf/headers/include/bpf/KernelUtils.h b/bpf/headers/include/bpf/KernelUtils.h
+--- a/bpf/headers/include/bpf/KernelUtils.h
++++ b/bpf/headers/include/bpf/KernelUtils.h
+@@ -46,6 +46,28 @@
+ 
+ static inline unsigned __unused kernelVersion() {
+     return kernelVer;
++}
++
++// The onn port retains a specific 4.19 vendor stack on the 37.0 system.
++// Keep the real kernel version for all capability and object selection checks.
++static inline bool useOnnStockKernelCompatibility(int apiLevelFull) {
++#if defined(ONN_A17_STOCK_BPF) && defined(__ANDROID_APEX__)
++    if ((apiLevelFull & ~1) != 3700 || kernelVersion() != KVER(4, 19, 191)) return false;
++
++    struct utsname info;
++    if (uname(&info) || strcmp(info.machine, "aarch64") ||
++        strcmp(info.release, "4.19.191-gc03d58ae21f3")) {
++        return false;
++    }
++
++    char value[PROP_VALUE_MAX];
++    if (__system_property_get("ro.bpf.kver_override", value)) return false;
++    return __system_property_get("ro.vendor.build.fingerprint", value) > 0 &&
++           !strcmp(value, "onn/100135925/100135925:12/SP1A.210812.016/TTA.43:user/release-keys");
++#else
++    (void)apiLevelFull;
++    return false;
++#endif
+ }
+ 
+ #ifndef __ANDROID_API__
+diff --git a/bpf/loader/Android.bp b/bpf/loader/Android.bp
+--- a/bpf/loader/Android.bp
++++ b/bpf/loader/Android.bp
+@@ -51,7 +51,10 @@
+     cflags: [
+         "-Wformat",
+         "-Wformat-signedness",
+-    ],
++    ] + select(soong_config_variable("onn_100135925", "stock_a17_bpf"), {
++        true: ["-DONN_A17_STOCK_BPF"],
++        default: [],
++    }),
+     sanitize: {
+         integer_overflow: true,
+     },
+diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
+--- a/bpf/loader/NetBpfLoad.cpp
++++ b/bpf/loader/NetBpfLoad.cpp
+@@ -1566,16 +1566,19 @@
+         return 5;
+     }
+ 
++    const bool useOnnStockKernel = useOnnStockKernelCompatibility(api_level_full);
++    if (useOnnStockKernel) ALOGI("Using the onn stock kernel eBPF compatibility path");
++
+     // 25Q2 bumps the kernel requirement up to 5.4
+     // see also: //system/netd/tests/kernel_test.cpp TestKernel54
+-    if (isAtLeast25Q2 && !isAtLeastKernelVersion(5, 4)) {
++    if (isAtLeast25Q2 && !isAtLeastKernelVersion(5, 4) && !useOnnStockKernel) {
+         ALOGE("Android 25Q2 requires kernel 5.4.");
+         return 6;
+     }
+ 
+     // 25Q4 bumps the kernel requirement up to 5.10
+     // see also: //system/netd/tests/kernel_test.cpp TestKernel510
+-    if (isAtLeast25Q4 && !isAtLeastKernelVersion(5, 10)) {
++    if (isAtLeast25Q4 && !isAtLeastKernelVersion(5, 10) && !useOnnStockKernel) {
+         ALOGE("Android 25Q4 requires kernel 5.10.");
+         return 7;
+     }
+diff --git a/bpf/netd/Android.bp b/bpf/netd/Android.bp
+--- a/bpf/netd/Android.bp
++++ b/bpf/netd/Android.bp
+@@ -28,6 +28,10 @@
+         symbol_file: "libnetd_updatable.map.txt",
+     },
+     defaults: ["netd_defaults"],
++    cflags: select(soong_config_variable("onn_100135925", "stock_a17_bpf"), {
++        true: ["-DONN_A17_STOCK_BPF"],
++        default: [],
++    }),
+     header_libs: [
+         "bpf_connectivity_headers",
+         "bpf_prog_mainline_headers",
+diff --git a/bpf/netd/BpfHandler.cpp b/bpf/netd/BpfHandler.cpp
+--- a/bpf/netd/BpfHandler.cpp
++++ b/bpf/netd/BpfHandler.cpp
+@@ -135,7 +135,8 @@
+     }
+ 
+     // 25Q2 bumps the kernel requirement up to 5.4
+-    if (isAtLeast25Q2 && !isAtLeastKernelVersion(5, 4)) {
++    if (isAtLeast25Q2 && !isAtLeastKernelVersion(5, 4) &&
++        !bpf::useOnnStockKernelCompatibility(bpf::api_level_full)) {
+         return Error() << "25Q2+ platform with kernel version < 5.4.0 is unsupported";
+     }
+ 

@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+
+kernel_config {
+    name: "onn_kernel_config_r_4_19",
+    srcs: [
+        "android-base.config",
+        "non_debuggable.config",
+    ],
+    debuggable_srcs: ["android-base.config"],
+    meta: "android-base-conditional.xml",
+}
+
+vintf_compatibility_matrix {
+    name: "onn_legacy_fcm5",
+    stem: "compatibility_matrix.5.xml",
+    srcs: ["compatibility_matrix.5.xml"],
+    kernel_configs: ["onn_kernel_config_r_4_19"],
+}
+
+vintf_compatibility_matrix {
+    name: "onn_legacy_fcm6_hals",
+    stem: "compatibility_matrix.6.xml",
+    srcs: ["compatibility_matrix.6.xml"],
+}
