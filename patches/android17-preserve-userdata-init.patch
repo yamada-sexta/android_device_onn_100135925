@@ -1,17 +1,26 @@
 diff --git a/init/Android.bp b/init/Android.bp
+index 703542f..ef48db9 100644
 --- a/init/Android.bp
 +++ b/init/Android.bp
-@@ -280,2 +280,6 @@
+@@ -278,6 +278,13 @@ cc_defaults {
+ cc_library_static {
+     name: "libinit",
      defaults: ["libinit_defaults"],
 +    cflags: select(soong_config_variable("onn_100135925", "preserve_storage_on_mount_failure"), {
 +        true: ["-DONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE"],
 +        default: [],
++    }) + select(soong_config_variable("onn_100135925", "hold_native_checkpoint"), {
++        true: ["-DONN_NATIVE_TRIAL_BOOT_TRACE"],
++        default: [],
 +    }),
  }
+
+ cc_library_static {
 diff --git a/init/builtins.cpp b/init/builtins.cpp
+index 2e4a3b4..4bef91e 100644
 --- a/init/builtins.cpp
 +++ b/init/builtins.cpp
-@@ -583,6 +583,9 @@
+@@ -583,6 +583,9 @@ static Result<void> queue_fs_event(int code) {
          ActionManager::GetInstance().QueueEventTrigger("nonencrypted");
          return {};
      } else if (code == FS_MGR_MNTALL_DEV_NEEDS_RECOVERY) {
@@ -21,7 +30,7 @@ diff --git a/init/builtins.cpp b/init/builtins.cpp
          /* Setup a wipe via recovery, and reboot into recovery */
          if (android::gsi::IsGsiRunning()) {
              return Error() << "cannot wipe within GSI";
-@@ -591,6 +594,7 @@
+@@ -591,6 +594,7 @@ static Result<void> queue_fs_event(int code) {
          const std::vector<std::string> options = {"--wipe_data", "--reason=fs_mgr_mount_all" };
          return reboot_into_recovery(options);
          /* If reboot worked, there is no return. */
@@ -29,3 +38,135 @@ diff --git a/init/builtins.cpp b/init/builtins.cpp
      } else if (code == FS_MGR_MNTALL_DEV_FILE_ENCRYPTED ||
                 code == FS_MGR_MNTALL_DEV_IS_METADATA_ENCRYPTED ||
                 code == FS_MGR_MNTALL_DEV_NEEDS_METADATA_ENCRYPTION) {
+diff --git a/init/init.cpp b/init/init.cpp
+index aec2688..1a44949 100644
+--- a/init/init.cpp
++++ b/init/init.cpp
+@@ -1139,6 +1139,9 @@ int SecondStageMain(int argc, char** argv) {
+     // Now set up SELinux for second stage.
+     SelabelInitialize();
+     SelinuxRestoreContext();
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    RecordOnnTrialBootStage("onn-a17-trace second-stage-ready\n", true);
++#endif
+
+     Epoll epoll;
+     if (auto result = epoll.Open(); !result.ok()) {
+diff --git a/init/selinux.cpp b/init/selinux.cpp
+index 4baf9a4..44d81af 100644
+--- a/init/selinux.cpp
++++ b/init/selinux.cpp
+@@ -57,6 +57,7 @@
+ #include <linux/netlink.h>
+ #include <stdlib.h>
+ #include <sys/mount.h>
++#include <sys/stat.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
+
+@@ -687,14 +688,72 @@ void LoadSelinuxPolicyMicrodroid() {
+ //  (5) Re-launch snapuserd and attach it to the dm-user devices from step (2).
+ //
+ // After this sequence, it is safe to enable enforcing mode and continue booting.
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++void RecordOnnTrialBootStage(std::string_view stage, bool restore_context) {
++    // /metadata can also be an unmounted directory in the early rootfs.
++    // Only use the retained onn metadata volume, never the rootfs or userdata.
++    constexpr char kTraceName[] = "onn-a17-trial.trace";
++    constexpr off_t kTraceLimit = 4096;
++    struct stat device {};
++    struct stat mounted {};
++    unique_fd directory(open("/metadata", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
++    if (directory < 0 || fstat(directory, &mounted) != 0 ||
++        stat("/dev/block/mmcblk0p11", &device) != 0 || !S_ISBLK(device.st_mode) ||
++        mounted.st_dev != device.st_rdev) {
++        return;
++    }
++
++    struct stat existing {};
++    const int found = fstatat(directory, kTraceName, &existing, AT_SYMLINK_NOFOLLOW);
++    const off_t bytes = static_cast<off_t>(stage.size());
++    if (bytes <= 0 || bytes > kTraceLimit ||
++        (found != 0 && errno != ENOENT) ||
++        (found == 0 && (!S_ISREG(existing.st_mode) || existing.st_uid != 0 ||
++                        existing.st_nlink != 1 || (existing.st_mode & 0777) != 0600 ||
++                        existing.st_size > kTraceLimit - bytes))) {
++        return;
++    }
++
++    if (restore_context && found == 0 &&
++        selinux_android_restorecon("/metadata/onn-a17-trial.trace", 0) != 0) {
++        return;
++    }
++
++    // This runs synchronously in PID 1. Preserve earlier trial records.
++    int flags = O_WRONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
++    if (found != 0) {
++        flags |= O_CREAT | O_EXCL;
++    }
++    unique_fd file(openat(directory, kTraceName, flags, 0600));
++    struct stat opened {};
++    if (file < 0 || fstat(file, &opened) != 0 || !S_ISREG(opened.st_mode) ||
++        opened.st_uid != 0 || opened.st_nlink != 1 || (opened.st_mode & 0777) != 0600 ||
++        opened.st_dev != mounted.st_dev || opened.st_size > kTraceLimit - bytes ||
++        (found == 0 && (opened.st_ino != existing.st_ino || opened.st_dev != existing.st_dev)) ||
++        lseek(file, 0, SEEK_END) != opened.st_size) {
++        return;
++    }
++    if (android::base::WriteFully(file, stage.data(), stage.size()) &&
++        TEMP_FAILURE_RETRY(fsync(file)) == 0 && found != 0) {
++        TEMP_FAILURE_RETRY(fsync(directory));
++    }
++}
++#endif
++
+ void LoadSelinuxPolicyAndroid() {
+     MountMissingSystemPartitions();
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    RecordOnnTrialBootStage("onn-a17-trace partitions-ready\n");
++#endif
+
+     LOG(INFO) << "Opening SELinux policy";
+
+     // Read the policy before potentially killing snapuserd.
+     std::string policy;
+     ReadPolicy(&policy);
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    RecordOnnTrialBootStage("onn-a17-trace policy-read\n");
++#endif
+
+     auto snapuserd_helper = SnapuserdSelinuxHelper::CreateIfNeeded();
+     if (snapuserd_helper) {
+@@ -785,6 +844,9 @@ void SetupOverlays() {}
+ int SetupSelinux(char** argv) {
+     SetStdioToDevNull(argv);
+     InitKernelLogging(argv);
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    RecordOnnTrialBootStage("onn-a17-trace selinux-enter\n");
++#endif
+
+     if (REBOOT_BOOTLOADER_ON_PANIC && !AttemptingToBootNewSlot()) {
+         InstallRebootSignalHandlers();
+diff --git a/init/selinux.h b/init/selinux.h
+index 1a41bfd..7da13d7 100644
+--- a/init/selinux.h
++++ b/init/selinux.h
+@@ -16,12 +16,18 @@
+
+ #pragma once
+
++#include <string_view>
++
+ namespace android {
+ namespace init {
+
+ // Initialize SELinux, then exec init to run in the init SELinux context.
+ int SetupSelinux(char** argv);
+
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++void RecordOnnTrialBootStage(std::string_view stage, bool restore_context = false);
++#endif
++
+ // Restore the proper security context to files and directories on ramdisk, and
+ // those that were created before initial sepolicy load.
+ // This must happen before /dev is populated by ueventd.
