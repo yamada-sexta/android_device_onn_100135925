@@ -228,7 +228,7 @@ index aec2688..6d2adcb 100644
      }
  
 diff --git a/init/selinux.cpp b/init/selinux.cpp
-index 4baf9a4..7e36f26 100644
+index 4baf9a4..9d05be4 100644
 --- a/init/selinux.cpp
 +++ b/init/selinux.cpp
 @@ -56,7 +56,9 @@
@@ -241,7 +241,7 @@ index 4baf9a4..7e36f26 100644
  #include <sys/wait.h>
  #include <unistd.h>
  
-@@ -687,14 +689,143 @@ void LoadSelinuxPolicyMicrodroid() {
+@@ -687,14 +689,144 @@ void LoadSelinuxPolicyMicrodroid() {
  //  (5) Re-launch snapuserd and attach it to the dm-user devices from step (2).
  //
  // After this sequence, it is safe to enable enforcing mode and continue booting.
@@ -354,6 +354,7 @@ index 4baf9a4..7e36f26 100644
 +            remaining.remove_prefix(end == std::string_view::npos ? remaining.size() : end + 1);
 +            if (line.find("NetBpfLoad:") != std::string_view::npos ||
 +                line.find("BpfLoader:") != std::string_view::npos ||
++                line.find(":netbpfload]") != std::string_view::npos ||
 +                line.find("scontext=u:r:bpfloader:s0") != std::string_view::npos) {
 +                selected.append(line.substr(0, 2048)).push_back('\n');
 +            }
@@ -385,7 +386,7 @@ index 4baf9a4..7e36f26 100644
  
      auto snapuserd_helper = SnapuserdSelinuxHelper::CreateIfNeeded();
      if (snapuserd_helper) {
-@@ -785,6 +916,9 @@ void SetupOverlays() {}
+@@ -785,6 +917,9 @@ void SetupOverlays() {}
  int SetupSelinux(char** argv) {
      SetStdioToDevNull(argv);
      InitKernelLogging(argv);

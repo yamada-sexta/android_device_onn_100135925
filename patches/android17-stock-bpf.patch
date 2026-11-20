@@ -1,12 +1,11 @@
 diff --git a/bpf/headers/include/bpf/KernelUtils.h b/bpf/headers/include/bpf/KernelUtils.h
+index 1ee34f0..f78e677 100644
 --- a/bpf/headers/include/bpf/KernelUtils.h
 +++ b/bpf/headers/include/bpf/KernelUtils.h
-@@ -46,6 +46,28 @@
- 
- static inline unsigned __unused kernelVersion() {
+@@ -48,6 +48,28 @@ static inline unsigned __unused kernelVersion() {
      return kernelVer;
-+}
-+
+ }
+ 
 +// The onn port retains a specific 4.19 vendor stack on the 37.0 system.
 +// Keep the real kernel version for all capability and object selection checks.
 +static inline bool useOnnStockKernelCompatibility(int apiLevelFull) {
@@ -27,13 +26,16 @@ diff --git a/bpf/headers/include/bpf/KernelUtils.h b/bpf/headers/include/bpf/Ker
 +    (void)apiLevelFull;
 +    return false;
 +#endif
- }
- 
++}
++
  #ifndef __ANDROID_API__
+     #error "__ANDROID_API__ is not defined"
+ #endif
 diff --git a/bpf/loader/Android.bp b/bpf/loader/Android.bp
+index bee2681..5a180e8 100644
 --- a/bpf/loader/Android.bp
 +++ b/bpf/loader/Android.bp
-@@ -51,7 +51,10 @@
+@@ -51,7 +51,10 @@ cc_binary {
      cflags: [
          "-Wformat",
          "-Wformat-signedness",
@@ -46,9 +48,75 @@ diff --git a/bpf/loader/Android.bp b/bpf/loader/Android.bp
          integer_overflow: true,
      },
 diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
+index 7ba3247..bb2248c 100644
 --- a/bpf/loader/NetBpfLoad.cpp
 +++ b/bpf/loader/NetBpfLoad.cpp
-@@ -1566,16 +1566,19 @@
+@@ -388,6 +388,12 @@ static unsigned int sanitizeMapFlags(unsigned int map_flags) {
+     return map_flags;
+ }
+ 
++// Temporary markers for the first map that aborted on the retained onn kernel.
++static bool traceOnnTetherErrorMap(const struct bpf_map_def& mapDef) {
++    return !strcmp(mapDef.name(), "tether_error_map") &&
++           useOnnStockKernelCompatibility(api_level_full);
++}
++
+ static bool mapMatchesExpectations(const unique_fd& fd,
+                                    const struct bpf_map_def& mapDef, const enum bpf_map_type type) {
+     // bpfGetFd... family of functions require at minimum a 4.14 kernel,
+@@ -402,11 +408,18 @@ static bool mapMatchesExpectations(const unique_fd& fd,
+     // all the following should always succeed on a 4.14+ kernel.
+     // If they somehow do fail, they'll return -1 (and set errno),
+     // which should then cause (among others) a key_size mismatch.
++    const bool trace = traceOnnTetherErrorMap(mapDef);
++    if (trace) ALOGI("onn first map: query info");
+     int fd_type = bpfGetFdMapType(fd);
++    if (trace) ALOGI("onn first map: type %d", fd_type);
+     int fd_key_size = bpfGetFdKeySize(fd);
++    if (trace) ALOGI("onn first map: key size %d", fd_key_size);
+     int fd_value_size = bpfGetFdValueSize(fd);
++    if (trace) ALOGI("onn first map: value size %d", fd_value_size);
+     int fd_max_entries = bpfGetFdMaxEntries(fd);
++    if (trace) ALOGI("onn first map: entries %d", fd_max_entries);
+     int fd_map_flags = bpfGetFdMapFlags(fd);
++    if (trace) ALOGI("onn first map: flags %d", fd_map_flags);
+ 
+     // DEVMAPs are readonly from the bpf program side's point of view, as such
+     // the kernel in kernel/bpf/devmap.c dev_map_init_map() will set the flag
+@@ -674,6 +687,8 @@ static bool isBtfSupported(enum bpf_map_type type) {
+ static unique_fd bpfKernelStatsMapFd;
+ 
+ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
++        const bool trace = traceOnnTetherErrorMap(mapDef);
++        if (trace) ALOGI("onn first map: begin pin");
+         int ret;
+         if (mapDef.create_location[0]) {
+             ret = bpfFdPin(fd, mapDef.create_location);
+@@ -698,6 +713,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+                 return -err;
+             }
+         }
++        if (trace) ALOGI("onn first map: pin complete");
+         ret = chmod(mapDef.pin_location, mapDef.mode);
+         if (ret) {
+             const int err = errno;
+@@ -705,6 +721,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+                   strerror(err));
+             return -err;
+         }
++        if (trace) ALOGI("onn first map: chmod complete");
+         ret = chown(mapDef.pin_location, (uid_t)mapDef.uid, (gid_t)mapDef.gid);
+         if (ret) {
+             const int err = errno;
+@@ -713,6 +730,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+             return -err;
+         }
+ 
++        if (trace) ALOGI("onn first map: chown complete");
+         if (!strcmp(mapDef.pin_location, "/sys/fs/bpf/tethering/map_test_kernel_stats_map")) {
+             bpfKernelStatsMapFd = unique_fd(fcntl(fd.get(), F_DUPFD_CLOEXEC, 0));
+             if (!bpfKernelStatsMapFd.ok()) {
+@@ -1566,16 +1584,19 @@ static int doLoad(char** argv, char * const envp[]) {
          return 5;
      }
  
@@ -71,9 +139,10 @@ diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
          return 7;
      }
 diff --git a/bpf/netd/Android.bp b/bpf/netd/Android.bp
+index 7122d67..656797b 100644
 --- a/bpf/netd/Android.bp
 +++ b/bpf/netd/Android.bp
-@@ -28,6 +28,10 @@
+@@ -28,6 +28,10 @@ cc_library {
          symbol_file: "libnetd_updatable.map.txt",
      },
      defaults: ["netd_defaults"],
@@ -85,9 +154,10 @@ diff --git a/bpf/netd/Android.bp b/bpf/netd/Android.bp
          "bpf_connectivity_headers",
          "bpf_prog_mainline_headers",
 diff --git a/bpf/netd/BpfHandler.cpp b/bpf/netd/BpfHandler.cpp
+index 9b57548..b14d040 100644
 --- a/bpf/netd/BpfHandler.cpp
 +++ b/bpf/netd/BpfHandler.cpp
-@@ -135,7 +135,8 @@
+@@ -135,7 +135,8 @@ static Result<void> initPrograms(const char* cg2_path) {
      }
  
      // 25Q2 bumps the kernel requirement up to 5.4
