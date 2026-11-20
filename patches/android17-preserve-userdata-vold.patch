@@ -137,6 +137,101 @@ index 783ccb5..f5239c7 100644
 
  android::binder::Status cp_isCheckpointing(bool& result);
 
+diff --git a/FsCrypt.cpp b/FsCrypt.cpp
+index eb9a5111eaa69bb2dc075f90aa04ccd5fefb8eca..54d3db5c51dc32d4d58f0617ffd7c0d7522251bf 100644
+--- a/FsCrypt.cpp
++++ b/FsCrypt.cpp
+@@ -26,6 +26,7 @@
+ #include <filesystem>
+ #include <map>
+ #include <string>
++#include <string_view>
+ 
+ #include <dirent.h>
+ #include <errno.h>
+@@ -654,33 +655,74 @@ static bool prepare_special_dirs() {
+ 
+ bool fscrypt_init_user0_done;
+ 
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++static void RecordOnnUser0Step(std::string_view step, bool ok) {
++    // Store stage names only in the retained metadata volume, outside userdata.
++    struct stat device {};
++    struct stat directory {};
++    android::base::unique_fd dir(open("/metadata/vold", O_RDONLY | O_DIRECTORY | O_NOFOLLOW |
++                                                        O_CLOEXEC));
++    if (dir.get() < 0 || fstat(dir.get(), &directory) != 0 ||
++        stat("/dev/block/mmcblk0p11", &device) != 0 || !S_ISBLK(device.st_mode) ||
++        directory.st_dev != device.st_rdev || directory.st_uid != 0) {
++        return;
++    }
++
++    android::base::unique_fd file(openat(dir.get(), "onn-a17-user0.trace",
++                                        O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW |
++                                                O_NONBLOCK | O_CLOEXEC, 0600));
++    struct stat opened {};
++    std::string entry = "onn-a17-user0 " + std::string(step) + (ok ? " ok\n" : " failed\n");
++    constexpr off_t limit = 4096;
++    if (file.get() < 0 || fstat(file.get(), &opened) != 0 || !S_ISREG(opened.st_mode) ||
++        opened.st_dev != directory.st_dev || opened.st_uid != 0 || opened.st_nlink != 1 ||
++        (opened.st_mode & 0777) != 0600 ||
++        opened.st_size > limit - static_cast<off_t>(entry.size())) {
++        return;
++    }
++    if (android::base::WriteStringToFd(entry, file.get())) {
++        TEMP_FAILURE_RETRY(fsync(file.get()));
++        TEMP_FAILURE_RETRY(fsync(dir.get()));
++    }
++}
++#endif
++
+ bool fscrypt_init_user0() {
+     LOG(DEBUG) << "fscrypt_init_user0";
++    auto step = [](bool ok, [[maybe_unused]] std::string_view name) {
++#ifdef ONN_HOLD_NATIVE_CHECKPOINT
++        RecordOnnUser0Step(name, ok);
++#endif
++        return ok;
++    };
++    step(true, "start");
++
+ 
+     if (IsFbeEnabled()) {
+-        if (!prepare_dir(user_key_dir, 0700, AID_ROOT, AID_ROOT)) return false;
+-        if (!prepare_dir(user_key_dir + "/ce", 0700, AID_ROOT, AID_ROOT)) return false;
+-        if (!prepare_dir(user_key_dir + "/de", 0700, AID_ROOT, AID_ROOT)) return false;
++        if (!step(prepare_dir(user_key_dir, 0700, AID_ROOT, AID_ROOT), "key-directory")) return false;
++        if (!step(prepare_dir(user_key_dir + "/ce", 0700, AID_ROOT, AID_ROOT), "ce-directory")) return false;
++        if (!step(prepare_dir(user_key_dir + "/de", 0700, AID_ROOT, AID_ROOT), "de-directory")) return false;
+ 
+         // Create user 0's DE and CE keys if they don't already exist.  Check
+         // each key independently, since if the first boot was interrupted it is
+         // possible that the DE key exists but the CE key does not.
+-        if (!de_key_exists(0) && !create_de_key(0, false)) return false;
+-        if (!ce_key_exists(0) && !create_ce_key(0, false)) return false;
++        if (!step(de_key_exists(0) || create_de_key(0, false), "de-key-present")) return false;
++        if (!step(ce_key_exists(0) || create_ce_key(0, false), "ce-key-present")) return false;
+ 
+         // TODO: switch to loading only DE_0 here once framework makes
+         // explicit calls to install DE keys for secondary users
+-        if (!load_all_de_keys()) return false;
++        if (!step(load_all_de_keys(), "de-key-load")) return false;
+     }
+ 
+     // Now that user 0's CE key has been created, we can prepare /data/data.
+-    if (!prepare_special_dirs()) return false;
++    if (!step(prepare_special_dirs(), "special-directories")) return false;
+ 
+     // With the exception of what is done by prepare_special_dirs() above, we
+     // only prepare DE storage here, since user 0's CE key won't be installed
+     // yet unless it was just created.  The framework will prepare the user's CE
+     // storage later, once their CE key is installed.
+-    if (!fscrypt_prepare_user_storage("", 0, android::os::IVold::STORAGE_FLAG_DE)) {
++    if (!step(fscrypt_prepare_user_storage("", 0, android::os::IVold::STORAGE_FLAG_DE),
++              "prepare-user-de")) {
+         LOG(ERROR) << "Failed to prepare user 0 storage";
+         return false;
+     }
 diff --git a/MetadataCrypt.cpp b/MetadataCrypt.cpp
 index e435d7d..a873622 100644
 --- a/MetadataCrypt.cpp

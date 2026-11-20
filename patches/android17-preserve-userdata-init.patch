@@ -17,7 +17,7 @@ index 703542f342cfe18e6e4cc26f6856cd1b091e6851..ef48db91875ec8a24ff193cafa942c2c
  
  cc_library_static {
 diff --git a/init/builtins.cpp b/init/builtins.cpp
-index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..bbae7211bce28b6c0bc273f10f1ce35547b2b69b 100644
+index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..962fda0b971a160edb59b40f117341ad7ca55e2b 100644
 --- a/init/builtins.cpp
 +++ b/init/builtins.cpp
 @@ -242,6 +242,22 @@ static Result<void> do_enable(const BuiltinArguments& args) {
@@ -93,6 +93,56 @@ index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..bbae7211bce28b6c0bc273f10f1ce355
      if (!start_waiting_for_property(name, value)) {
          return Error() << "already waiting for a property";
      }
+@@ -1117,7 +1154,7 @@ static Result<void> do_wait_for_prop(const BuiltinArguments& args) {
+ }
+ 
+ // Check the hwsec-ownership-id from gscutil to see if the TPM has been cleared.
+-static bool CheckIfTpmCleared() {
++[[maybe_unused]] static bool CheckIfTpmCleared() {
+     const std::array<const char*, 2> args = {"/system/bin/check_tpm_clear", nullptr};
+     return (kTpmClearedStatus == ForkExecveAndWaitForCompletion(args[0], (char**)args.data()));
+ }
+@@ -1126,7 +1163,7 @@ static bool is_file_crypto() {
+     return android::base::GetProperty("ro.crypto.type", "") == "file";
+ }
+ 
+-static bool IsDeviceDesktop() {
++[[maybe_unused]] static bool IsDeviceDesktop() {
+     return android::base::GetProperty("ro.hardware", "") == "android-desktop";
+ }
+ 
+@@ -1149,11 +1186,19 @@ static Result<void> ExecWithFunctionOnFailure(const std::vector<std::string>& ar
+ }
+ 
+ static Result<void> ExecVdcRebootOnFailure(const std::string& vdc_arg) {
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    RecordOnnTrialBootStage(StringPrintf("onn-a17-trace vdc-start %s\n", vdc_arg.c_str()));
++#endif
+     auto reboot_reason = vdc_arg + "_failed";
+ 
+     auto reboot = [reboot_reason](const std::string& message) {
+         // TODO (b/122850122): support this in gsi
+         if (IsFbeEnabled() && !android::gsi::IsGsiRunning()) {
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++            RecordOnnTrialBootStage(StringPrintf("onn-a17-trace vdc-failed %s\n",
++                                                reboot_reason.c_str()));
++            std::vector<std::string> recovery_options = {"--reason="s + reboot_reason};
++#else
+             std::string wipe_option = "--prompt_and_wipe_data";
+             // TODO (b/456474148) Change this code to run as a vendor specific extension in
+             // recovery, flag will change to --wipe_data_with_tpm_check
+@@ -1163,8 +1208,10 @@ static Result<void> ExecVdcRebootOnFailure(const std::string& vdc_arg) {
+             // If vdc has failed to mount the initial userdata partition and the gsc keys
+             // have been changed, we can perform a factory data reset on behalf of the user
+             // automatically.
++            std::vector<std::string> recovery_options = {wipe_option, "--reason="s + reboot_reason};
++#endif
+             LOG(ERROR) << message << ": Rebooting into recovery, reason: " << reboot_reason;
+-            if (auto result = reboot_into_recovery({wipe_option, "--reason="s + reboot_reason});
++            if (auto result = reboot_into_recovery(recovery_options);
+                 !result.ok()) {
+                 LOG(FATAL) << "Could not reboot into recovery: " << result.error();
+             }
 diff --git a/init/init.cpp b/init/init.cpp
 index aec2688fc8387d1166be7e6a6e24e4a536337c03..6d2adcb6983ce49d476fd12b5f608036a2273fe3 100644
 --- a/init/init.cpp
