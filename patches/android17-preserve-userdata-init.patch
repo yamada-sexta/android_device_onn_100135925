@@ -17,10 +17,10 @@ index 703542f342cfe18e6e4cc26f6856cd1b091e6851..ef48db91875ec8a24ff193cafa942c2c
  
  cc_library_static {
 diff --git a/init/builtins.cpp b/init/builtins.cpp
-index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..f7d9504bd11a37dc0c9eee16ee7cb9ede57c4a3c 100644
+index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..dfd221f96c60b2cbe578e2f153be4665b48db7ad 100644
 --- a/init/builtins.cpp
 +++ b/init/builtins.cpp
-@@ -242,6 +242,13 @@ static Result<void> do_enable(const BuiltinArguments& args) {
+@@ -242,6 +242,22 @@ static Result<void> do_enable(const BuiltinArguments& args) {
  }
  
  static Result<void> do_exec(const BuiltinArguments& args) {
@@ -30,11 +30,20 @@ index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..f7d9504bd11a37dc0c9eee16ee7cb9ed
 +        args[size - 1] == "markBootAttempt") {
 +        RecordOnnTrialBootStage("onn-a17-trace checkpoint-requested\n");
 +    }
++    // The retained vendor script invokes tune2fs on physical userdata.
++    // Keep the trial's userdata writes behind the checkpoint mapper.
++    if (size == 9 && args[1] == "/system/bin/tune2fs" && args[2] == "-O" &&
++        args[3] == "has_journal" && args[4] == "-u" && args[5] == "10010" &&
++        args[6] == "-r" && args[7] == "4096" &&
++        args[8] == "/dev/block/platform/bootdevice/by-name/userdata") {
++        RecordOnnTrialBootStage("onn-a17-trace raw-userdata-tune-skipped\n");
++        return {};
++    }
 +#endif
      auto service = Service::MakeTemporaryOneshotService(args.args);
      if (!service.ok()) {
          return Error() << "Could not create exec service: " << service.error();
-@@ -583,6 +590,9 @@ static Result<void> queue_fs_event(int code) {
+@@ -583,6 +599,9 @@ static Result<void> queue_fs_event(int code) {
          ActionManager::GetInstance().QueueEventTrigger("nonencrypted");
          return {};
      } else if (code == FS_MGR_MNTALL_DEV_NEEDS_RECOVERY) {
@@ -44,7 +53,7 @@ index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..f7d9504bd11a37dc0c9eee16ee7cb9ed
          /* Setup a wipe via recovery, and reboot into recovery */
          if (android::gsi::IsGsiRunning()) {
              return Error() << "cannot wipe within GSI";
-@@ -591,6 +601,7 @@ static Result<void> queue_fs_event(int code) {
+@@ -591,6 +610,7 @@ static Result<void> queue_fs_event(int code) {
          const std::vector<std::string> options = {"--wipe_data", "--reason=fs_mgr_mount_all" };
          return reboot_into_recovery(options);
          /* If reboot worked, there is no return. */
@@ -52,6 +61,41 @@ index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..f7d9504bd11a37dc0c9eee16ee7cb9ed
      } else if (code == FS_MGR_MNTALL_DEV_FILE_ENCRYPTED ||
                 code == FS_MGR_MNTALL_DEV_IS_METADATA_ENCRYPTED ||
                 code == FS_MGR_MNTALL_DEV_NEEDS_METADATA_ENCRYPTION) {
+@@ -641,7 +661,18 @@ static Result<void> do_mount_all(const BuiltinArguments& args) {
+         }
+     }
+ 
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    if (mount_all->mode == MOUNT_MODE_LATE) {
++        RecordOnnTrialBootStage("onn-a17-trace late-mount-begin\n");
++    }
++#endif
+     auto mount_fstab_result = fs_mgr_mount_all(&fstab, mount_all->mode);
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    if (mount_all->mode == MOUNT_MODE_LATE) {
++        RecordOnnTrialBootStage(StringPrintf("onn-a17-trace late-mount-result %d\n",
++                                            mount_fstab_result));
++    }
++#endif
+     SetProperty(prop_name, std::to_string(t.duration().count()));
+ 
+     if (mount_all->import_rc) {
+@@ -1110,6 +1141,15 @@ static Result<void> do_wait_for_prop(const BuiltinArguments& args) {
+     if (value_len >= PROP_VALUE_MAX) {
+         return Error() << "value too long";
+     }
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    const std::string_view property(name);
++    if (property == "hwservicemanager.ready" || property == "apexd.status" ||
++        property == "vendor.all.modules.ready") {
++        const bool ready = android::base::GetProperty(name, "") == value;
++        RecordOnnTrialBootStage(StringPrintf("onn-a17-trace wait %s %s\n", name,
++                                            ready ? "ready" : "pending"));
++    }
++#endif
+     if (!start_waiting_for_property(name, value)) {
+         return Error() << "already waiting for a property";
+     }
 diff --git a/init/init.cpp b/init/init.cpp
 index aec2688fc8387d1166be7e6a6e24e4a536337c03..6d2adcb6983ce49d476fd12b5f608036a2273fe3 100644
 --- a/init/init.cpp
@@ -134,7 +178,7 @@ index aec2688fc8387d1166be7e6a6e24e4a536337c03..6d2adcb6983ce49d476fd12b5f608036
      }
  
 diff --git a/init/selinux.cpp b/init/selinux.cpp
-index 4baf9a4fe6cf71aae844ebd65ab6a9ee4979e521..8bbf7001db4d3f3aa1c2660f519b43e60532b7ab 100644
+index 4baf9a4fe6cf71aae844ebd65ab6a9ee4979e521..d02c0814a8bc1cdf776520bee66ef5d52fe08188 100644
 --- a/init/selinux.cpp
 +++ b/init/selinux.cpp
 @@ -56,7 +56,9 @@
@@ -202,7 +246,7 @@ index 4baf9a4fe6cf71aae844ebd65ab6a9ee4979e521..8bbf7001db4d3f3aa1c2660f519b43e6
 +}
 +
 +void RecordOnnTrialBootStage(std::string_view stage, bool restore_context) {
-+    RecordOnnTrialTrace("onn-a17-trial.trace", stage, 4096, restore_context);
++    RecordOnnTrialTrace("onn-a17-runtime.trace", stage, 8192, restore_context);
 +}
 +
 +void RecordOnnApexBootstrapFailure(std::string_view status) {
@@ -294,10 +338,24 @@ index 1a41bfd6fce5cf3bce5d7b65bac898b853b034a2..c8838ea7bb13607f70d16a994fef64b2
  // those that were created before initial sepolicy load.
  // This must happen before /dev is populated by ueventd.
 diff --git a/init/service.cpp b/init/service.cpp
-index e761285644ece20d726d83439a8492ea9a905612..f680eb372993dfcce82d53c7e29ba25737c86ecb 100644
+index e761285644ece20d726d83439a8492ea9a905612..72bbbb3789eb43116afe2f888cc6d2b2fb635b14 100644
 --- a/init/service.cpp
 +++ b/init/service.cpp
-@@ -307,6 +307,20 @@ void Service::Reap(const siginfo_t& siginfo) {
+@@ -79,6 +79,13 @@ using android::base::WriteStringToFile;
+ namespace android {
+ namespace init {
+ 
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++static bool IsOnnTrialService(std::string_view name) {
++    return name == "hwservicemanager" || name == "vold" || name == "apexd" ||
++           name == "logd" || name == "adbd" || name == "zygote";
++}
++#endif
++
+ static Result<std::string> ComputeContextFromExecutable(const std::string& service_path) {
+     std::string computed_context;
+ 
+@@ -307,6 +314,23 @@ void Service::Reap(const siginfo_t& siginfo) {
          f(siginfo);
      }
  
@@ -310,6 +368,9 @@ index e761285644ece20d726d83439a8492ea9a905612..f680eb372993dfcce82d53c7e29ba257
 +            RecordOnnApexBootstrapFailure(
 +                    StringPrintf("child si_code=%d si_status=%d", siginfo.si_code, siginfo.si_status));
 +        }
++    } else if (IsOnnTrialService(name_)) {
++        RecordOnnTrialBootStage(StringPrintf("onn-a17-trace service-exit %s %d %d\n", name_.c_str(),
++                                            siginfo.si_code, siginfo.si_status));
 +    } else if (failed && on_failure_reboot_target_ &&
 +               android::base::StartsWith(name_, "boringssl_self_test")) {
 +        RecordOnnTrialBootStage("onn-a17-trace boringssl-selftest-failed\n");
@@ -318,7 +379,7 @@ index e761285644ece20d726d83439a8492ea9a905612..f680eb372993dfcce82d53c7e29ba257
      if ((siginfo.si_code != CLD_EXITED || siginfo.si_status != 0) && on_failure_reboot_target_) {
          LOG(ERROR) << "Service " << name_
                     << " has 'reboot_on_failure' option and failed, shutting down system.";
-@@ -446,6 +460,14 @@ void Service::DumpState() const {
+@@ -446,6 +470,14 @@ void Service::DumpState() const {
  
  
  Result<void> Service::ExecStart() {
@@ -333,7 +394,7 @@ index e761285644ece20d726d83439a8492ea9a905612..f680eb372993dfcce82d53c7e29ba257
      auto reboot_on_failure = make_scope_guard([this] {
          if (on_failure_reboot_target_) {
              trigger_shutdown(*on_failure_reboot_target_);
-@@ -462,6 +484,11 @@ Result<void> Service::ExecStart() {
+@@ -462,6 +494,11 @@ Result<void> Service::ExecStart() {
      flags_ |= SVC_ONESHOT;
  
      if (auto result = Start(); !result.ok()) {
@@ -345,6 +406,18 @@ index e761285644ece20d726d83439a8492ea9a905612..f680eb372993dfcce82d53c7e29ba257
          return result;
      }
  
+@@ -818,6 +855,11 @@ Result<void> Service::Start() {
+     setsid_finished.Close();
+ 
+     NotifyStateChange("running");
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    if (IsOnnTrialService(name_)) {
++        RecordOnnTrialBootStage(StringPrintf("onn-a17-trace service-start %s\n", name_.c_str()));
++    }
++#endif
+     reboot_on_failure.Disable();
+ 
+     LOG(INFO) << "... started service '" << name_ << "' has pid " << pid_;
 diff --git a/libprocessgroup/profiles/Android.bp b/libprocessgroup/profiles/Android.bp
 index e7cc6dcb8c4a9eeaef7245531a9452379101c3b7..c5bb4c2b50e074660b037fa2ad934d98fc9cfd09 100644
 --- a/libprocessgroup/profiles/Android.bp
