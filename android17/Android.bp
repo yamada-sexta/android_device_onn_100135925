@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+
+filegroup {
+    name: "onn_a17_cgroups",
+    srcs: ["cgroups.json"],
+    visibility: ["//system/core/libprocessgroup/profiles"],
+}

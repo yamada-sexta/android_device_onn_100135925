@@ -345,3 +345,19 @@ index e761285644ece20d726d83439a8492ea9a905612..f680eb372993dfcce82d53c7e29ba257
          return result;
      }
  
+diff --git a/libprocessgroup/profiles/Android.bp b/libprocessgroup/profiles/Android.bp
+index e7cc6dcb8c4a9eeaef7245531a9452379101c3b7..c5bb4c2b50e074660b037fa2ad934d98fc9cfd09 100644
+--- a/libprocessgroup/profiles/Android.bp
++++ b/libprocessgroup/profiles/Android.bp
+@@ -19,7 +19,10 @@ package {
+ 
+ prebuilt_etc {
+     name: "cgroups.json",
+-    src: "cgroups.json",
++    src: select(soong_config_variable("onn_100135925", "stock_a17_cgroups"), {
++        true: ":onn_a17_cgroups",
++        default: "cgroups.json",
++    }),
+     required: [
+         "cgroups_28.json",
+         "cgroups_29.json",
