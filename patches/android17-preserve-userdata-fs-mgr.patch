@@ -1,7 +1,8 @@
 diff --git a/Android.bp b/Android.bp
+index 87b1ced..6b8ad0a 100644
 --- a/Android.bp
 +++ b/Android.bp
-@@ -62,7 +62,10 @@
+@@ -62,7 +62,10 @@ cc_defaults {
      local_include_dirs: ["include/"],
      cflags: [
          "-D_FILE_OFFSET_BITS=64",
@@ -14,9 +15,73 @@ diff --git a/Android.bp b/Android.bp
          "blockdev.cpp",
          "file_wait.cpp",
 diff --git a/fs_mgr.cpp b/fs_mgr.cpp
+index de1ba25..6d6e82e 100644
 --- a/fs_mgr.cpp
 +++ b/fs_mgr.cpp
-@@ -1680,6 +1680,12 @@
+@@ -1217,6 +1217,34 @@ static bool SupportsCheckpoint(FstabEntry* entry) {
+     return entry->fs_mgr_flags.checkpoint_blk || entry->fs_mgr_flags.checkpoint_fs;
+ }
+ 
++#ifdef ONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE
++static bool RestoreOnnUserdataCheckpoint(const FstabEntry& entry) {
++    if (entry.fs_mgr_flags.wait && !WaitForFile(entry.blk_device, 20s)) {
++        LERROR << "Userdata block device unavailable before checkpoint restore";
++        return false;
++    }
++    std::array<char, 4> magic{};
++    unique_fd fd(TEMP_FAILURE_RETRY(open(entry.blk_device.c_str(), O_RDONLY | O_CLOEXEC)));
++    if (fd < 0 || !android::base::ReadFullyAtOffset(fd, magic.data(), magic.size(), 0)) {
++        PERROR << "Cannot read userdata checkpoint header";
++        return false;
++    }
++    const std::string_view header(magic.data(), magic.size());
++    auto checkpoint_pending = [&] {
++        return header == std::string_view("BOW\0", 4) || header == std::string_view("WOB\0", 4);
++    };
++    if (!checkpoint_pending()) {
++        return true;
++    }
++    if (!call_vdc({"checkpoint", "restoreCheckpoint", entry.blk_device}, nullptr) ||
++        !android::base::ReadFullyAtOffset(fd, magic.data(), magic.size(), 0) || checkpoint_pending()) {
++        LERROR << "Userdata checkpoint restore failed before mount";
++        return false;
++    }
++    return true;
++}
++#endif
++
+ class CheckpointManager {
+   public:
+     CheckpointManager(int needs_checkpoint = -1, bool metadata_encrypted = false,
+@@ -1242,7 +1270,14 @@ class CheckpointManager {
+         }
+ 
+         if (entry->fs_mgr_flags.checkpoint_blk && !metadata_encrypted_) {
+-            call_vdc({"checkpoint", "restoreCheckpoint", entry->blk_device}, nullptr);
++#ifdef ONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE
++            if (entry->mount_point == "/data") {
++                if (!RestoreOnnUserdataCheckpoint(*entry)) return false;
++            } else
++#endif
++            {
++                call_vdc({"checkpoint", "restoreCheckpoint", entry->blk_device}, nullptr);
++            }
+         }
+ 
+         if (!NeedsCheckpoint()) {
+@@ -1620,6 +1655,11 @@ int fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
+         WrapUserdataIfNeeded(&current_entry);
+ 
+         if (!checkpoint_manager.Update(&current_entry)) {
++#ifdef ONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE
++            if (current_entry.mount_point == "/data") {
++                return FS_MGR_MNTALL_FAIL;
++            }
++#endif
+             continue;
+         }
+ 
+@@ -1680,6 +1720,12 @@ int fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
                  }
                  encryptable = status;
                  if (status == FS_MGR_MNTALL_DEV_NEEDS_METADATA_ENCRYPTION) {
@@ -29,7 +94,7 @@ diff --git a/fs_mgr.cpp b/fs_mgr.cpp
                      fs_mgr_set_blk_ro(attempted_entry.blk_device, false);
                      if (!call_vdc({"cryptfs", "encryptFstab", attempted_entry.blk_device,
                                     attempted_entry.mount_point, wiped ? "true" : "false",
-@@ -1713,6 +1719,12 @@
+@@ -1713,6 +1759,12 @@ int fs_mgr_mount_all(Fstab* fstab, int mount_mode) {
          wiped = partition_wiped(current_entry.blk_device.c_str());
          if (mount_errno != EBUSY && mount_errno != EACCES &&
              current_entry.fs_mgr_flags.formattable && (wiped || encryption_interrupted)) {
@@ -43,9 +108,10 @@ diff --git a/fs_mgr.cpp b/fs_mgr.cpp
              // at two different lines in the fstab.  Use current_entry for formatting
              // as that is the preferred one.
 diff --git a/libdm/dm_target.cpp b/libdm/dm_target.cpp
+index f6b5d36..14b1522 100644
 --- a/libdm/dm_target.cpp
 +++ b/libdm/dm_target.cpp
-@@ -54,11 +54,14 @@
+@@ -54,11 +54,14 @@ std::string DmTarget::Serialize() const {
  }
  
  std::string DmTarget::DebugString() const {

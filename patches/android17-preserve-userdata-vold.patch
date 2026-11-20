@@ -17,13 +17,13 @@ index 3e7cae7..a4661b9 100644
          "vold_default_flags",
          "vold_default_libs",
 diff --git a/Checkpoint.cpp b/Checkpoint.cpp
-index 4de3039..12dc7e8 100644
+index 4de3039..78b91e5 100644
 --- a/Checkpoint.cpp
 +++ b/Checkpoint.cpp
 @@ -260,6 +260,12 @@ Status cp_commitChanges() {
-
+ 
      std::lock_guard<std::mutex> lock(isCheckpointingLock);
-
+ 
 +#ifdef ONN_HOLD_NATIVE_CHECKPOINT
 +    if (isCheckpointing) {
 +        LOG(WARNING) << "Holding userdata checkpoint for the native onn trial";
@@ -36,7 +36,7 @@ index 4de3039..12dc7e8 100644
 @@ -411,6 +417,15 @@ bool cp_needsCheckpoint() {
      return NeedsCheckpoint();
  }
-
+ 
 +#ifdef ONN_HOLD_NATIVE_CHECKPOINT
 +bool cp_nativeTrialArmed() {
 +    std::string marker;
@@ -52,12 +52,12 @@ index 4de3039..12dc7e8 100644
 @@ -429,15 +444,21 @@ const uint32_t max_msleeptime = 3600000;   // 1 h
  const std::string kMinFreeBytesProp = "ro.sys.cp_min_free_bytes";
  const uint64_t min_free_bytes_default = 100 * (1 << 20);  // 100 MiB
-
+ 
 +#ifndef ONN_HOLD_NATIVE_CHECKPOINT
  const std::string kCommitOnFullProp = "ro.sys.cp_commit_on_full";
  const bool commit_on_full_default = true;
 +#endif
-
+ 
  static void cp_healthDaemon(std::string mnt_pnt, std::string blk_device, bool is_fs_cp) {
      struct statvfs data;
      uint32_t msleeptime = GetUintProperty(kSleepTimeProp, msleeptime_default, max_msleeptime);
@@ -69,7 +69,7 @@ index 4de3039..12dc7e8 100644
 +#else
 +    const bool commit_on_full = GetBoolProperty(kCommitOnFullProp, commit_on_full_default);
 +#endif
-
+ 
      auto keepLooping = []() -> bool {
          // Need to lock to read needsCheckpointWasCalled and isCheckpointing, but we don't need to
 @@ -488,14 +509,21 @@ static void cp_healthDaemon(std::string mnt_pnt, std::string blk_device, bool is
@@ -81,7 +81,7 @@ index 4de3039..12dc7e8 100644
      if (!NeedsCheckpoint()) {
          return Status::ok();
      }
-
+ 
 +#ifdef ONN_HOLD_NATIVE_CHECKPOINT
 +    bool data_checkpoint_active = false;
 +#endif
@@ -93,11 +93,11 @@ index 4de3039..12dc7e8 100644
          return error(EINVAL, "Failed to get /proc/mounts");
 +#endif
      }
-
+ 
      for (const auto& mount_rec : mounts) {
 @@ -524,6 +552,12 @@ Status cp_prepareCheckpoint() {
                        << nanoseconds_to_milliseconds(time) << "ms for checkpoint";
-
+ 
              isBow &= setBowState(mount_rec.blk_device, "1");
 +#ifdef ONN_HOLD_NATIVE_CHECKPOINT
 +            if (mount_rec.mount_point == "/data") {
@@ -122,23 +122,103 @@ index 4de3039..12dc7e8 100644
 +#endif
      return Status::ok();
  }
-
+ 
+@@ -687,19 +729,23 @@ void markUsed(Used_Sectors& used_sectors, sector_t start, sector_t end) {
+ 
+ // Restores the given log_entry's data from dest -> source
+ // If that entry is a log sector, set the magic to kPartialRestoreMagic and flush.
+-void restoreSector(int device_fd, Used_Sectors& used_sectors, std::vector<char>& ls_buffer,
++bool restoreSector(int device_fd, Used_Sectors& used_sectors, std::vector<char>& ls_buffer,
+                    log_entry* le, std::vector<char>& buffer) {
+     log_sector_v1_0& ls = *reinterpret_cast<log_sector_v1_0*>(&ls_buffer[0]);
+     uint32_t index = le - ((log_entry*)&ls_buffer[ls.header_size]);
+     int count = (le->size - 1) / kSectorSize + 1;
+ 
+     if (checkCollision(used_sectors, le->source, le->source + count)) {
+-        fsync(device_fd);
+-        lseek64(device_fd, 0, SEEK_SET);
++        if (TEMP_FAILURE_RETRY(fsync(device_fd)) != 0 || lseek64(device_fd, 0, SEEK_SET) != 0) {
++            return false;
++        }
+         ls.count = index + 1;
+         ls.magic = kPartialRestoreMagic;
+-        write(device_fd, &ls_buffer[0], ls.block_size);
+-        fsync(device_fd);
++        if (TEMP_FAILURE_RETRY(write(device_fd, ls_buffer.data(), ls.block_size)) !=
++                    static_cast<ssize_t>(ls.block_size) ||
++            TEMP_FAILURE_RETRY(fsync(device_fd)) != 0) {
++            return false;
++        }
+         used_sectors.clear();
+         used_sectors[0] = false;
+     }
+@@ -713,12 +759,13 @@ void restoreSector(int device_fd, Used_Sectors& used_sectors, std::vector<char>&
+         }
+     }
+ 
+-    lseek64(device_fd, le->source * kSectorSize, SEEK_SET);
+-    write(device_fd, &buffer[0], le->size);
+-
+-    if (index == 0) {
+-        fsync(device_fd);
++    const off64_t offset = le->source * kSectorSize;
++    if (lseek64(device_fd, offset, SEEK_SET) != offset ||
++        TEMP_FAILURE_RETRY(write(device_fd, buffer.data(), le->size)) !=
++                static_cast<ssize_t>(le->size)) {
++        return false;
+     }
++    return index != 0 || TEMP_FAILURE_RETRY(fsync(device_fd)) == 0;
+ }
+ 
+ // Read from the device
+@@ -855,7 +902,10 @@ Status cp_restoreCheckpoint(const std::string& blockDevice, int restore_limit) {
+                 if (validating) {
+                     relocate(relocations, le->source, le->dest, (le->size - 1) / kSectorSize + 1);
+                 } else {
+-                    restoreSector(device_fd, used_sectors, ls_buffer, le, buffer);
++                    if (!restoreSector(device_fd, used_sectors, ls_buffer, le, buffer)) {
++                        status = error(EIO, "Checkpoint write or flush failed");
++                        break;
++                    }
+                     restore_count++;
+                     if (restore_limit && restore_count >= restore_limit) {
+                         status = error(EAGAIN, "Hit the test limit");
+@@ -871,6 +921,11 @@ Status cp_restoreCheckpoint(const std::string& blockDevice, int restore_limit) {
+                 return status;
+             }
+ 
++#ifdef ONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE
++            // Preserve the journal for recovery if the validated rollback cannot proceed.
++            LOG(ERROR) << "Checkpoint validation failed; preserving userdata journal";
++            return status;
++#else
+             LOG(WARNING) << "Checkpoint validation failed - attempting to roll forward";
+             auto buffer = relocatedRead(device_fd, relocations, false, original_ls.sector0,
+                                         original_ls.block_size, original_ls.block_size);
+@@ -886,6 +941,7 @@ Status cp_restoreCheckpoint(const std::string& blockDevice, int restore_limit) {
+                 return error(EINVAL, "Failed to write original sector");
+             }
+             return Status::ok();
++#endif
+         }
+ 
+         if (!validating) break;
 diff --git a/Checkpoint.h b/Checkpoint.h
 index 783ccb5..f5239c7 100644
 --- a/Checkpoint.h
 +++ b/Checkpoint.h
 @@ -39,6 +39,9 @@ void cp_abortChanges(const std::string& message, bool retry);
  bool cp_needsRollback();
-
+ 
  bool cp_needsCheckpoint();
 +#ifdef ONN_HOLD_NATIVE_CHECKPOINT
 +bool cp_nativeTrialArmed();
 +#endif
-
+ 
  android::binder::Status cp_isCheckpointing(bool& result);
-
+ 
 diff --git a/FsCrypt.cpp b/FsCrypt.cpp
-index eb9a5111eaa69bb2dc075f90aa04ccd5fefb8eca..54d3db5c51dc32d4d58f0617ffd7c0d7522251bf 100644
+index eb9a511..54d3db5 100644
 --- a/FsCrypt.cpp
 +++ b/FsCrypt.cpp
 @@ -26,6 +26,7 @@
@@ -239,7 +319,7 @@ index e435d7d..a873622 100644
 @@ -349,6 +349,12 @@ bool fscrypt_mount_metadata_encrypted(const std::string& blk_device, const std::
          return false;
      }
-
+ 
 +#ifdef ONN_HOLD_NATIVE_CHECKPOINT
 +    if (mount_point == "/data" && !android::vold::cp_nativeTrialArmed()) {
 +        LOG(ERROR) << "Refusing encrypted /data mount without an armed native onn trial";
@@ -251,7 +331,7 @@ index e435d7d..a873622 100644
      if (!user_devices.empty() &&
 @@ -429,7 +435,15 @@ bool fscrypt_mount_metadata_encrypted(const std::string& blk_device, const std::
      }
-
+ 
      LOG(DEBUG) << "Mounting metadata-encrypted filesystem:" << mount_point;
 +#ifdef ONN_PRESERVE_STORAGE_ON_MOUNT_FAILURE
 +    if (!mount_via_fs_mgr(mount_point.c_str(), crypto_blkdev.c_str(), needs_encrypt) &&
@@ -262,6 +342,6 @@ index e435d7d..a873622 100644
 +#else
      mount_via_fs_mgr(mount_point.c_str(), crypto_blkdev.c_str(), needs_encrypt);
 +#endif
-
+ 
      // Record that there's at least one fstab entry with metadata encryption
      if (!android::base::SetProperty("ro.crypto.metadata.enabled", "true")) {
