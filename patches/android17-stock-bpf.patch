@@ -32,10 +32,10 @@ index 1ee34f0..f78e677 100644
      #error "__ANDROID_API__ is not defined"
  #endif
 diff --git a/bpf/loader/Android.bp b/bpf/loader/Android.bp
-index bee2681..5a180e8 100644
+index bee2681..49b619c 100644
 --- a/bpf/loader/Android.bp
 +++ b/bpf/loader/Android.bp
-@@ -51,7 +51,10 @@ cc_binary {
+@@ -51,7 +51,17 @@ cc_binary {
      cflags: [
          "-Wformat",
          "-Wformat-signedness",
@@ -43,28 +43,72 @@ index bee2681..5a180e8 100644
 +    ] + select(soong_config_variable("onn_100135925", "stock_a17_bpf"), {
 +        true: ["-DONN_A17_STOCK_BPF"],
 +        default: [],
++    }) + select(soong_config_variable("onn_100135925", "trace_native_bpf_failure"), {
++        true: ["-DONN_A17_TRACE_BPF_LOADER"],
++        default: [],
++    }),
++    ldflags: select(soong_config_variable("onn_100135925", "trace_native_bpf_failure"), {
++        true: ["-Wl,--wrap=abort"],
++        default: [],
 +    }),
      sanitize: {
          integer_overflow: true,
      },
 diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
-index 7ba3247..bb2248c 100644
+index 7ba3247..1f813ef 100644
 --- a/bpf/loader/NetBpfLoad.cpp
 +++ b/bpf/loader/NetBpfLoad.cpp
-@@ -388,6 +388,12 @@ static unsigned int sanitizeMapFlags(unsigned int map_flags) {
+@@ -21,6 +21,9 @@
+ #include <bpf/btf.h>
+ #include <bpf/libbpf.h>
+ #include <dirent.h>
++#ifdef ONN_A17_TRACE_BPF_LOADER
++#include <dlfcn.h>
++#endif
+ #include <elf.h>
+ #include <errno.h>
+ #include <error.h>
+@@ -82,6 +85,22 @@ using std::chrono::duration_cast;
+ using std::chrono::milliseconds;
+ using std::chrono::steady_clock;
+ 
++#ifdef ONN_A17_TRACE_BPF_LOADER
++extern "C" [[noreturn]] void __real_abort();
++extern "C" [[noreturn]] void __wrap_abort() {
++    const auto* caller = __builtin_return_address(0);
++    Dl_info info{};
++    if (dladdr(caller, &info)) {
++        const auto offset = reinterpret_cast<uintptr_t>(caller) -
++                            reinterpret_cast<uintptr_t>(info.dli_fbase);
++        ALOGE("onn bpf trace v2: abort caller offset 0x%" PRIxPTR, offset);
++    } else {
++        ALOGE("onn bpf trace v2: abort caller unavailable");
++    }
++    __real_abort();
++}
++#endif
++
+ namespace android {
+ namespace bpf {
+ 
+@@ -388,6 +407,16 @@ static unsigned int sanitizeMapFlags(unsigned int map_flags) {
      return map_flags;
  }
  
 +// Temporary markers for the first map that aborted on the retained onn kernel.
 +static bool traceOnnTetherErrorMap(const struct bpf_map_def& mapDef) {
-+    return !strcmp(mapDef.name(), "tether_error_map") &&
-+           useOnnStockKernelCompatibility(api_level_full);
++#ifdef ONN_A17_TRACE_BPF_LOADER
++    return !strcmp(mapDef.name(), "tether_error_map");
++#else
++    (void)mapDef;
++    return false;
++#endif
 +}
 +
  static bool mapMatchesExpectations(const unique_fd& fd,
                                     const struct bpf_map_def& mapDef, const enum bpf_map_type type) {
      // bpfGetFd... family of functions require at minimum a 4.14 kernel,
-@@ -402,11 +408,18 @@ static bool mapMatchesExpectations(const unique_fd& fd,
+@@ -402,11 +431,18 @@ static bool mapMatchesExpectations(const unique_fd& fd,
      // all the following should always succeed on a 4.14+ kernel.
      // If they somehow do fail, they'll return -1 (and set errno),
      // which should then cause (among others) a key_size mismatch.
@@ -83,7 +127,7 @@ index 7ba3247..bb2248c 100644
  
      // DEVMAPs are readonly from the bpf program side's point of view, as such
      // the kernel in kernel/bpf/devmap.c dev_map_init_map() will set the flag
-@@ -674,6 +687,8 @@ static bool isBtfSupported(enum bpf_map_type type) {
+@@ -674,6 +710,8 @@ static bool isBtfSupported(enum bpf_map_type type) {
  static unique_fd bpfKernelStatsMapFd;
  
  static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
@@ -92,7 +136,7 @@ index 7ba3247..bb2248c 100644
          int ret;
          if (mapDef.create_location[0]) {
              ret = bpfFdPin(fd, mapDef.create_location);
-@@ -698,6 +713,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+@@ -698,6 +736,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
                  return -err;
              }
          }
@@ -100,7 +144,7 @@ index 7ba3247..bb2248c 100644
          ret = chmod(mapDef.pin_location, mapDef.mode);
          if (ret) {
              const int err = errno;
-@@ -705,6 +721,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+@@ -705,6 +744,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
                    strerror(err));
              return -err;
          }
@@ -108,7 +152,7 @@ index 7ba3247..bb2248c 100644
          ret = chown(mapDef.pin_location, (uid_t)mapDef.uid, (gid_t)mapDef.gid);
          if (ret) {
              const int err = errno;
-@@ -713,6 +730,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+@@ -713,6 +753,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
              return -err;
          }
  
@@ -116,7 +160,15 @@ index 7ba3247..bb2248c 100644
          if (!strcmp(mapDef.pin_location, "/sys/fs/bpf/tethering/map_test_kernel_stats_map")) {
              bpfKernelStatsMapFd = unique_fd(fcntl(fd.get(), F_DUPFD_CLOEXEC, 0));
              if (!bpfKernelStatsMapFd.ok()) {
-@@ -1566,16 +1584,19 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -869,6 +910,7 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
+             if (fd.ok()) {
+                 ALOGD("bpf_create_map[%s] btf:%d -> %d",
+                       md[i].name(), haveBtf, fd.get());
++                if (traceOnnTetherErrorMap(md[i])) ALOGE("onn bpf trace v2: map creation returned");
+             } else {
+                 ALOGE("bpf_create_map[%s] btf:%d -> %d errno:%d",
+                       md[i].name(), haveBtf, fd.get(), saved_errno);
+@@ -1566,16 +1608,19 @@ static int doLoad(char** argv, char * const envp[]) {
          return 5;
      }
  
@@ -138,6 +190,26 @@ index 7ba3247..bb2248c 100644
          ALOGE("Android 25Q4 requires kernel 5.10.");
          return 7;
      }
+@@ -1902,6 +1947,19 @@ int main(int argc, char** argv, char * const envp[]) {
+         InitLogging(argv);
+     }
+ 
++#ifdef ONN_A17_TRACE_BPF_LOADER
++    ALOGE("onn bpf trace v2: loader started");
++    // Retain minimal UBSan stderr when init starts this diagnostic executable.
++    {
++        unique_fd kernelLog(TEMP_FAILURE_RETRY(open("/dev/kmsg", O_WRONLY | O_CLOEXEC)));
++        if (kernelLog.get() == STDERR_FILENO) {
++            (void)kernelLog.release();
++        } else if (!kernelLog.ok() || TEMP_FAILURE_RETRY(dup2(kernelLog.get(), STDERR_FILENO)) < 0) {
++            ALOGW("onn bpf trace v2: cannot capture stderr");
++        }
++    }
++#endif
++
+     // U QPR3+: we should never be run twice -- exit if bpf.progs_loaded is already set.
+     if (GetIntProperty("bpf.progs_loaded", 0) && !getuid()) {
+         ALOGE("bpf.progs_loaded already set to 1 - exiting.");
 diff --git a/bpf/netd/Android.bp b/bpf/netd/Android.bp
 index 7122d67..656797b 100644
 --- a/bpf/netd/Android.bp
