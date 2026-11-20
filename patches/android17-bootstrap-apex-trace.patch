@@ -1,0 +1,147 @@
+diff --git a/apexd/Android.bp b/apexd/Android.bp
+--- a/apexd/Android.bp
++++ b/apexd/Android.bp
+@@ -198,6 +198,10 @@
+
+ cc_library_static {
+     name: "libapexd",
++    cflags: select(soong_config_variable("onn_100135925", "hold_native_checkpoint"), {
++        true: ["-DONN_NATIVE_TRIAL_BOOT_TRACE"],
++        default: [],
++    }),
+     defaults: [
+         "apex_flags_defaults",
+         "libapexd-deps",
+diff --git a/apexd/apexd.cpp b/apexd/apexd.cpp
+--- a/apexd/apexd.cpp
++++ b/apexd/apexd.cpp
+@@ -1576,6 +1576,59 @@
+   return fallback_apexes;
+ }
+
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++static void RecordOnnBootstrap(std::string_view event, std::string_view package = {},
++                               std::string_view detail = {}) {
++  // Append only to the trial's file on the onn's physical metadata volume.
++  constexpr char kTraceName[] = "onn-a17-bootstrap.trace";
++  constexpr off_t kLimit = 4096;
++  [[clang::no_destroy]] static std::mutex record_lock;
++  std::lock_guard lock(record_lock);
++
++  struct stat volume {};
++  struct stat block {};
++  unique_fd directory(open("/metadata/apex", O_DIRECTORY | O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
++  if (directory.get() < 0 || fstat(directory.get(), &volume) != 0 ||
++      stat("/dev/block/mmcblk0p11", &block) != 0 || !S_ISBLK(block.st_mode) ||
++      volume.st_dev != block.st_rdev) {
++    return;
++  }
++  auto allowed_file = [&volume](const struct stat& file) {
++    return S_ISREG(file.st_mode) && file.st_dev == volume.st_dev &&
++           file.st_uid == 0 && file.st_nlink == 1 && (file.st_mode & 0777) == 0600;
++  };
++  struct stat existing {};
++  int found = fstatat(directory.get(), kTraceName, &existing, AT_SYMLINK_NOFOLLOW);
++  if ((found == 0 && !allowed_file(existing)) || (found != 0 && errno != ENOENT)) {
++    return;
++  }
++  int flags = O_WRONLY | O_APPEND | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC;
++  if (found != 0) {
++    flags |= O_CREAT | O_EXCL;
++  }
++  unique_fd fd(openat(directory.get(), kTraceName, flags, 0600));
++  struct stat file {};
++  if (fd.get() < 0 || fstat(fd.get(), &file) != 0 || !allowed_file(file) ||
++      (found == 0 && file.st_ino != existing.st_ino)) {
++    return;
++  }
++  std::string line = "onn-a17-apex ";
++  line.append(event).append(" ").append(package.substr(0, 120)).append(" ")
++      .append(detail.substr(0, 768));
++  for (char& ch : line) {
++    if (ch < ' ' || ch > '~') {
++      ch = ' ';
++    }
++  }
++  line.push_back('\n');
++  if (file.st_size <= kLimit - static_cast<off_t>(line.size()) &&
++      android::base::WriteFully(fd.get(), line.data(), line.size()) &&
++      TEMP_FAILURE_RETRY(fsync(fd.get())) == 0 && found != 0) {
++    TEMP_FAILURE_RETRY(fsync(directory.get()));
++  }
++}
++#endif
++
+ // @param revert_on_error if true, will try to revert all active sessions
+ //          and reboot the device in case of an error.
+ // @param fallback_on_error if true, will try to activate pre-installed
+@@ -1615,7 +1668,23 @@
+
+   ForEachParallel(worker_num, 0uz, apex_cnt, [&](size_t index) {
+     if (results[index].ok()) {
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++      const bool bootstrap = mode == ActivationMode::kBootstrapMode;
++      const auto& name = apexes[index].get().GetManifest().name();
++      if (bootstrap) {
++        RecordOnnBootstrap("mount-start", name);
++      }
++#endif
+       auto status = ActivateApex(*results[index], mode, index);
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++      if (bootstrap) {
++        if (status.ok()) {
++          RecordOnnBootstrap("mount-ok", name);
++        } else {
++          RecordOnnBootstrap("mount-failed", name, status.error().message());
++        }
++      }
++#endif
+       if (!status.ok()) {
+         results[index] = status.error();
+       }
+@@ -2451,6 +2520,9 @@
+ }
+
+ int OnBootstrap() {
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++  RecordOnnBootstrap("bootstrap-enter");
++#endif
+   ATRACE_NAME("OnBootstrap");
+   auto time_started = boot_clock::now();
+
+@@ -2460,9 +2532,15 @@
+
+   ApexFileRepository& instance = ApexFileRepository::GetInstance();
+   if (auto st = AddPreinstalledData(instance); !st.ok()) {
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++    RecordOnnBootstrap("preinstalled-scan-failed", {}, st.error().message());
++#endif
+     LOG(ERROR) << st.error();
+     return 1;
+   }
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++  RecordOnnBootstrap("preinstalled-scan-ok");
++#endif
+
+   ActivationContext ctx;
+   std::vector<ApexFileRef> activation_list;
+@@ -2513,6 +2591,9 @@
+     }
+     PrepareResources(loop_device_cnt, apex_names);
+   }
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++  RecordOnnBootstrap("activate-start");
++#endif
+
+   auto result =
+       ActivateApexPackages(ctx, activation_list, ActivationMode::kBootstrapMode,
+@@ -2521,6 +2602,9 @@
+     LOG(ERROR) << "Failed to activate apexes: " << result.error();
+     return 1;
+   }
++#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
++  RecordOnnBootstrap("activate-ok");
++#endif
+   EmitApexInfoList(result.activated, /*is_bootstrap=*/true);
+   if (IsMountBeforeDataEnabled()) {
+     SaveChangedActiveApexes(ctx.changed_active_apexes);
