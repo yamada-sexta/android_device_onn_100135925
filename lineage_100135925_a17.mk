@@ -49,6 +49,10 @@ PRODUCT_PRODUCT_PROPERTIES += persist.sys.usb.config=adb
 endif
 endif
 
+ifeq ($(ONN_A17_NETWORK_TRIAL),true)
+$(call soong_config_set_bool,onn_100135925,trace_native_bpf_failure,true)
+endif
+
 PRODUCT_PACKAGES += \
     onn_legacy_fcm5 \
     onn_legacy_fcm6_hals

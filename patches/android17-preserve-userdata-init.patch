@@ -1,8 +1,8 @@
 diff --git a/init/Android.bp b/init/Android.bp
-index 703542f342cfe18e6e4cc26f6856cd1b091e6851..ef48db91875ec8a24ff193cafa942c2ccbd71eb7 100644
+index 703542f..a15777f 100644
 --- a/init/Android.bp
 +++ b/init/Android.bp
-@@ -278,6 +278,13 @@ cc_defaults {
+@@ -278,6 +278,16 @@ cc_defaults {
  cc_library_static {
      name: "libinit",
      defaults: ["libinit_defaults"],
@@ -12,12 +12,15 @@ index 703542f342cfe18e6e4cc26f6856cd1b091e6851..ef48db91875ec8a24ff193cafa942c2c
 +    }) + select(soong_config_variable("onn_100135925", "hold_native_checkpoint"), {
 +        true: ["-DONN_NATIVE_TRIAL_BOOT_TRACE"],
 +        default: [],
++    }) + select(soong_config_variable("onn_100135925", "trace_native_bpf_failure"), {
++        true: ["-DONN_NATIVE_TRIAL_BOOT_TRACE", "-DONN_NATIVE_BPF_DIAGNOSTIC"],
++        default: [],
 +    }),
  }
  
  cc_library_static {
 diff --git a/init/builtins.cpp b/init/builtins.cpp
-index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..962fda0b971a160edb59b40f117341ad7ca55e2b 100644
+index 2e4a3b4..962fda0 100644
 --- a/init/builtins.cpp
 +++ b/init/builtins.cpp
 @@ -242,6 +242,22 @@ static Result<void> do_enable(const BuiltinArguments& args) {
@@ -144,7 +147,7 @@ index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..962fda0b971a160edb59b40f117341ad
                  LOG(FATAL) << "Could not reboot into recovery: " << result.error();
              }
 diff --git a/init/init.cpp b/init/init.cpp
-index aec2688fc8387d1166be7e6a6e24e4a536337c03..6d2adcb6983ce49d476fd12b5f608036a2273fe3 100644
+index aec2688..6d2adcb 100644
 --- a/init/init.cpp
 +++ b/init/init.cpp
 @@ -1139,6 +1139,9 @@ int SecondStageMain(int argc, char** argv) {
@@ -225,7 +228,7 @@ index aec2688fc8387d1166be7e6a6e24e4a536337c03..6d2adcb6983ce49d476fd12b5f608036
      }
  
 diff --git a/init/selinux.cpp b/init/selinux.cpp
-index 4baf9a4fe6cf71aae844ebd65ab6a9ee4979e521..d02c0814a8bc1cdf776520bee66ef5d52fe08188 100644
+index 4baf9a4..7e36f26 100644
 --- a/init/selinux.cpp
 +++ b/init/selinux.cpp
 @@ -56,7 +56,9 @@
@@ -238,7 +241,7 @@ index 4baf9a4fe6cf71aae844ebd65ab6a9ee4979e521..d02c0814a8bc1cdf776520bee66ef5d5
  #include <sys/wait.h>
  #include <unistd.h>
  
-@@ -687,14 +689,111 @@ void LoadSelinuxPolicyMicrodroid() {
+@@ -687,14 +689,143 @@ void LoadSelinuxPolicyMicrodroid() {
  //  (5) Re-launch snapuserd and attach it to the dm-user devices from step (2).
  //
  // After this sequence, it is safe to enable enforcing mode and continue booting.
@@ -331,6 +334,38 @@ index 4baf9a4fe6cf71aae844ebd65ab6a9ee4979e521..d02c0814a8bc1cdf776520bee66ef5d5
 +    }
 +    RecordOnnTrialTrace("onn-a17-bootstrap-failure.trace", entry, 16 * 1024, false);
 +}
++
++#ifdef ONN_NATIVE_BPF_DIAGNOSTIC
++void RecordOnnBpfFailure(std::string_view status) {
++    constexpr size_t kKernelTail = 256 * 1024;
++    constexpr size_t kTraceLimit = 16 * 1024;
++    std::string kernel(kKernelTail, '\0');
++    const int bytes = TEMP_FAILURE_RETRY(klogctl(KLOG_READ_ALL, kernel.data(), kernel.size()));
++    std::string trace = "onn-a17-bpf-failure ";
++    trace.append(status.substr(0, 128)).push_back('\n');
++    if (bytes < 0) {
++        trace.append("Kernel log read failed: ").append(strerror(errno)).push_back('\n');
++    } else {
++        std::string_view remaining(kernel.data(), bytes);
++        std::string selected;
++        while (!remaining.empty()) {
++            const size_t end = remaining.find('\n');
++            const auto line = remaining.substr(0, end);
++            remaining.remove_prefix(end == std::string_view::npos ? remaining.size() : end + 1);
++            if (line.find("NetBpfLoad:") != std::string_view::npos ||
++                line.find("BpfLoader:") != std::string_view::npos ||
++                line.find("scontext=u:r:bpfloader:s0") != std::string_view::npos) {
++                selected.append(line.substr(0, 2048)).push_back('\n');
++            }
++        }
++        if (selected.size() > kTraceLimit - trace.size()) {
++            selected.erase(0, selected.find('\n', selected.size() - (kTraceLimit - trace.size())) + 1);
++        }
++        trace += selected.empty() ? "No loader records in kernel log\n" : selected;
++    }
++    RecordOnnTrialTrace("onn-a17-bpf-failure.trace", trace, kTraceLimit, false);
++}
++#endif
 +#endif
 +
  void LoadSelinuxPolicyAndroid() {
@@ -350,7 +385,7 @@ index 4baf9a4fe6cf71aae844ebd65ab6a9ee4979e521..d02c0814a8bc1cdf776520bee66ef5d5
  
      auto snapuserd_helper = SnapuserdSelinuxHelper::CreateIfNeeded();
      if (snapuserd_helper) {
-@@ -785,6 +884,9 @@ void SetupOverlays() {}
+@@ -785,6 +916,9 @@ void SetupOverlays() {}
  int SetupSelinux(char** argv) {
      SetStdioToDevNull(argv);
      InitKernelLogging(argv);
@@ -361,10 +396,10 @@ index 4baf9a4fe6cf71aae844ebd65ab6a9ee4979e521..d02c0814a8bc1cdf776520bee66ef5d5
      if (REBOOT_BOOTLOADER_ON_PANIC && !AttemptingToBootNewSlot()) {
          InstallRebootSignalHandlers();
 diff --git a/init/selinux.h b/init/selinux.h
-index 1a41bfd6fce5cf3bce5d7b65bac898b853b034a2..c8838ea7bb13607f70d16a994fef64b2d426ef58 100644
+index 1a41bfd..496e502 100644
 --- a/init/selinux.h
 +++ b/init/selinux.h
-@@ -16,12 +16,19 @@
+@@ -16,12 +16,22 @@
  
  #pragma once
  
@@ -379,13 +414,16 @@ index 1a41bfd6fce5cf3bce5d7b65bac898b853b034a2..c8838ea7bb13607f70d16a994fef64b2
 +#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
 +void RecordOnnTrialBootStage(std::string_view stage, bool restore_context = false);
 +void RecordOnnApexBootstrapFailure(std::string_view status);
++#ifdef ONN_NATIVE_BPF_DIAGNOSTIC
++void RecordOnnBpfFailure(std::string_view status);
++#endif
 +#endif
 +
  // Restore the proper security context to files and directories on ramdisk, and
  // those that were created before initial sepolicy load.
  // This must happen before /dev is populated by ueventd.
 diff --git a/init/service.cpp b/init/service.cpp
-index e761285644ece20d726d83439a8492ea9a905612..cb10aa8129cf1eb3f0e4b4b3881c384c502b377b 100644
+index e761285..dfc21df 100644
 --- a/init/service.cpp
 +++ b/init/service.cpp
 @@ -79,6 +79,15 @@ using android::base::WriteStringToFile;
@@ -404,7 +442,7 @@ index e761285644ece20d726d83439a8492ea9a905612..cb10aa8129cf1eb3f0e4b4b3881c384c
  static Result<std::string> ComputeContextFromExecutable(const std::string& service_path) {
      std::string computed_context;
  
-@@ -307,6 +316,23 @@ void Service::Reap(const siginfo_t& siginfo) {
+@@ -307,10 +316,36 @@ void Service::Reap(const siginfo_t& siginfo) {
          f(siginfo);
      }
  
@@ -428,7 +466,21 @@ index e761285644ece20d726d83439a8492ea9a905612..cb10aa8129cf1eb3f0e4b4b3881c384c
      if ((siginfo.si_code != CLD_EXITED || siginfo.si_status != 0) && on_failure_reboot_target_) {
          LOG(ERROR) << "Service " << name_
                     << " has 'reboot_on_failure' option and failed, shutting down system.";
-@@ -446,6 +472,14 @@ void Service::DumpState() const {
+-        trigger_shutdown(*on_failure_reboot_target_);
++#ifdef ONN_NATIVE_BPF_DIAGNOSTIC
++        if (name_ == "bpfloader") {
++            RecordOnnBpfFailure(
++                    StringPrintf("child si_code=%d si_status=%d", siginfo.si_code, siginfo.si_status));
++            trigger_shutdown("reboot,recovery");
++        } else
++#endif
++        {
++            trigger_shutdown(*on_failure_reboot_target_);
++        }
+     }
+ 
+     if (flags_ & SVC_EXEC) UnSetExec();
+@@ -446,6 +481,14 @@ void Service::DumpState() const {
  
  
  Result<void> Service::ExecStart() {
@@ -443,7 +495,7 @@ index e761285644ece20d726d83439a8492ea9a905612..cb10aa8129cf1eb3f0e4b4b3881c384c
      auto reboot_on_failure = make_scope_guard([this] {
          if (on_failure_reboot_target_) {
              trigger_shutdown(*on_failure_reboot_target_);
-@@ -462,6 +496,11 @@ Result<void> Service::ExecStart() {
+@@ -462,6 +505,11 @@ Result<void> Service::ExecStart() {
      flags_ |= SVC_ONESHOT;
  
      if (auto result = Start(); !result.ok()) {
@@ -455,7 +507,7 @@ index e761285644ece20d726d83439a8492ea9a905612..cb10aa8129cf1eb3f0e4b4b3881c384c
          return result;
      }
  
-@@ -818,6 +857,11 @@ Result<void> Service::Start() {
+@@ -818,6 +866,11 @@ Result<void> Service::Start() {
      setsid_finished.Close();
  
      NotifyStateChange("running");
@@ -468,7 +520,7 @@ index e761285644ece20d726d83439a8492ea9a905612..cb10aa8129cf1eb3f0e4b4b3881c384c
  
      LOG(INFO) << "... started service '" << name_ << "' has pid " << pid_;
 diff --git a/libprocessgroup/profiles/Android.bp b/libprocessgroup/profiles/Android.bp
-index e7cc6dcb8c4a9eeaef7245531a9452379101c3b7..c5bb4c2b50e074660b037fa2ad934d98fc9cfd09 100644
+index e7cc6dc..c5bb4c2 100644
 --- a/libprocessgroup/profiles/Android.bp
 +++ b/libprocessgroup/profiles/Android.bp
 @@ -19,7 +19,10 @@ package {
