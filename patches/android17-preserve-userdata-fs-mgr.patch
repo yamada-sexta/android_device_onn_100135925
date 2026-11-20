@@ -42,3 +42,23 @@ diff --git a/fs_mgr.cpp b/fs_mgr.cpp
              // current_entry and attempted_entry point at the same partition, but sometimes
              // at two different lines in the fstab.  Use current_entry for formatting
              // as that is the preferred one.
+diff --git a/libdm/dm_target.cpp b/libdm/dm_target.cpp
+--- a/libdm/dm_target.cpp
++++ b/libdm/dm_target.cpp
+@@ -54,11 +54,14 @@
+ }
+ 
+ std::string DmTarget::DebugString() const {
+-    std::string params = GetParameterString();
++    const auto type = name();
++    // The parameter strings of these targets contain encryption keys.
++    std::string params = (type == "crypt" || type == "default-key") ? "(redacted)"
++                                                                     : GetParameterString();
+     if (params.empty()) {
+         params = "(no parameters)";
+     }
+-    return name() + " " + std::to_string(start()) + " " + std::to_string(size()) + " " + params;
++    return type + " " + std::to_string(start()) + " " + std::to_string(size()) + " " + params;
+ }
+ 
+ std::string DmTargetZero::GetParameterString() const {
