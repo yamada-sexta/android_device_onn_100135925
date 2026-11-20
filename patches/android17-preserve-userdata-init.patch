@@ -53,7 +53,7 @@ index aec2688..1a44949 100644
      Epoll epoll;
      if (auto result = epoll.Open(); !result.ok()) {
 diff --git a/init/selinux.cpp b/init/selinux.cpp
-index 4baf9a4..44d81af 100644
+index 4baf9a4..4409ab3 100644
 --- a/init/selinux.cpp
 +++ b/init/selinux.cpp
 @@ -57,6 +57,7 @@
@@ -77,14 +77,14 @@ index 4baf9a4..44d81af 100644
 +    struct stat device {};
 +    struct stat mounted {};
 +    unique_fd directory(open("/metadata", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
-+    if (directory < 0 || fstat(directory, &mounted) != 0 ||
++    if (directory.get() < 0 || fstat(directory.get(), &mounted) != 0 ||
 +        stat("/dev/block/mmcblk0p11", &device) != 0 || !S_ISBLK(device.st_mode) ||
 +        mounted.st_dev != device.st_rdev) {
 +        return;
 +    }
 +
 +    struct stat existing {};
-+    const int found = fstatat(directory, kTraceName, &existing, AT_SYMLINK_NOFOLLOW);
++    const int found = fstatat(directory.get(), kTraceName, &existing, AT_SYMLINK_NOFOLLOW);
 +    const off_t bytes = static_cast<off_t>(stage.size());
 +    if (bytes <= 0 || bytes > kTraceLimit ||
 +        (found != 0 && errno != ENOENT) ||
@@ -104,18 +104,18 @@ index 4baf9a4..44d81af 100644
 +    if (found != 0) {
 +        flags |= O_CREAT | O_EXCL;
 +    }
-+    unique_fd file(openat(directory, kTraceName, flags, 0600));
++    unique_fd file(openat(directory.get(), kTraceName, flags, 0600));
 +    struct stat opened {};
-+    if (file < 0 || fstat(file, &opened) != 0 || !S_ISREG(opened.st_mode) ||
++    if (file.get() < 0 || fstat(file.get(), &opened) != 0 || !S_ISREG(opened.st_mode) ||
 +        opened.st_uid != 0 || opened.st_nlink != 1 || (opened.st_mode & 0777) != 0600 ||
 +        opened.st_dev != mounted.st_dev || opened.st_size > kTraceLimit - bytes ||
 +        (found == 0 && (opened.st_ino != existing.st_ino || opened.st_dev != existing.st_dev)) ||
-+        lseek(file, 0, SEEK_END) != opened.st_size) {
++        lseek(file.get(), 0, SEEK_END) != opened.st_size) {
 +        return;
 +    }
-+    if (android::base::WriteFully(file, stage.data(), stage.size()) &&
-+        TEMP_FAILURE_RETRY(fsync(file)) == 0 && found != 0) {
-+        TEMP_FAILURE_RETRY(fsync(directory));
++    if (android::base::WriteFully(file.get(), stage.data(), stage.size()) &&
++        TEMP_FAILURE_RETRY(fsync(file.get())) == 0 && found != 0) {
++        TEMP_FAILURE_RETRY(fsync(directory.get()));
 +    }
 +}
 +#endif
