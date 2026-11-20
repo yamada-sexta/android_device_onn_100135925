@@ -17,7 +17,7 @@ index 703542f342cfe18e6e4cc26f6856cd1b091e6851..ef48db91875ec8a24ff193cafa942c2c
  
  cc_library_static {
 diff --git a/init/builtins.cpp b/init/builtins.cpp
-index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..dfd221f96c60b2cbe578e2f153be4665b48db7ad 100644
+index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..bbae7211bce28b6c0bc273f10f1ce35547b2b69b 100644
 --- a/init/builtins.cpp
 +++ b/init/builtins.cpp
 @@ -242,6 +242,22 @@ static Result<void> do_enable(const BuiltinArguments& args) {
@@ -80,18 +80,15 @@ index 2e4a3b4dc77c57b9edbc9ed5350aa4f546af409b..dfd221f96c60b2cbe578e2f153be4665
      SetProperty(prop_name, std::to_string(t.duration().count()));
  
      if (mount_all->import_rc) {
-@@ -1110,6 +1141,15 @@ static Result<void> do_wait_for_prop(const BuiltinArguments& args) {
+@@ -1110,6 +1141,12 @@ static Result<void> do_wait_for_prop(const BuiltinArguments& args) {
      if (value_len >= PROP_VALUE_MAX) {
          return Error() << "value too long";
      }
 +#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
-+    const std::string_view property(name);
-+    if (property == "hwservicemanager.ready" || property == "apexd.status" ||
-+        property == "vendor.all.modules.ready") {
-+        const bool ready = android::base::GetProperty(name, "") == value;
-+        RecordOnnTrialBootStage(StringPrintf("onn-a17-trace wait %s %s\n", name,
-+                                            ready ? "ready" : "pending"));
-+    }
++    // Record the gate without retaining the requested or observed value.
++    const bool ready = android::base::GetProperty(name, "") == value;
++    RecordOnnTrialBootStage(StringPrintf("onn-a17-trace wait %.96s %s\n", name,
++                                        ready ? "ready" : "pending"));
 +#endif
      if (!start_waiting_for_property(name, value)) {
          return Error() << "already waiting for a property";
@@ -338,24 +335,26 @@ index 1a41bfd6fce5cf3bce5d7b65bac898b853b034a2..c8838ea7bb13607f70d16a994fef64b2
  // those that were created before initial sepolicy load.
  // This must happen before /dev is populated by ueventd.
 diff --git a/init/service.cpp b/init/service.cpp
-index e761285644ece20d726d83439a8492ea9a905612..72bbbb3789eb43116afe2f888cc6d2b2fb635b14 100644
+index e761285644ece20d726d83439a8492ea9a905612..cb10aa8129cf1eb3f0e4b4b3881c384c502b377b 100644
 --- a/init/service.cpp
 +++ b/init/service.cpp
-@@ -79,6 +79,13 @@ using android::base::WriteStringToFile;
+@@ -79,6 +79,15 @@ using android::base::WriteStringToFile;
  namespace android {
  namespace init {
  
 +#ifdef ONN_NATIVE_TRIAL_BOOT_TRACE
 +static bool IsOnnTrialService(std::string_view name) {
-+    return name == "hwservicemanager" || name == "vold" || name == "apexd" ||
-+           name == "logd" || name == "adbd" || name == "zygote";
++    return name == "hwservicemanager" || name == "servicemanager" || name == "vold" ||
++           name == "keystore2" || name == "apexd" || name == "casefolding_remover" ||
++           name == "bpfloader" || name == "odsign" || name == "logd" || name == "adbd" ||
++           name == "zygote";
 +}
 +#endif
 +
  static Result<std::string> ComputeContextFromExecutable(const std::string& service_path) {
      std::string computed_context;
  
-@@ -307,6 +314,23 @@ void Service::Reap(const siginfo_t& siginfo) {
+@@ -307,6 +316,23 @@ void Service::Reap(const siginfo_t& siginfo) {
          f(siginfo);
      }
  
@@ -379,7 +378,7 @@ index e761285644ece20d726d83439a8492ea9a905612..72bbbb3789eb43116afe2f888cc6d2b2
      if ((siginfo.si_code != CLD_EXITED || siginfo.si_status != 0) && on_failure_reboot_target_) {
          LOG(ERROR) << "Service " << name_
                     << " has 'reboot_on_failure' option and failed, shutting down system.";
-@@ -446,6 +470,14 @@ void Service::DumpState() const {
+@@ -446,6 +472,14 @@ void Service::DumpState() const {
  
  
  Result<void> Service::ExecStart() {
@@ -394,7 +393,7 @@ index e761285644ece20d726d83439a8492ea9a905612..72bbbb3789eb43116afe2f888cc6d2b2
      auto reboot_on_failure = make_scope_guard([this] {
          if (on_failure_reboot_target_) {
              trigger_shutdown(*on_failure_reboot_target_);
-@@ -462,6 +494,11 @@ Result<void> Service::ExecStart() {
+@@ -462,6 +496,11 @@ Result<void> Service::ExecStart() {
      flags_ |= SVC_ONESHOT;
  
      if (auto result = Start(); !result.ok()) {
@@ -406,7 +405,7 @@ index e761285644ece20d726d83439a8492ea9a905612..72bbbb3789eb43116afe2f888cc6d2b2
          return result;
      }
  
-@@ -818,6 +855,11 @@ Result<void> Service::Start() {
+@@ -818,6 +857,11 @@ Result<void> Service::Start() {
      setsid_finished.Close();
  
      NotifyStateChange("running");
