@@ -6,11 +6,6 @@ PRODUCT_NAME := lineage_100135925_a17
 # Stock 4.19 has no userfaultfd. Match dexpreopt to ART's concurrent copying collector.
 PRODUCT_ENABLE_UFFD_GC := false
 
-# Product properties load after the retained ODM default of "none".
-ifeq ($(TARGET_BUILD_VARIANT),userdebug)
-PRODUCT_PRODUCT_PROPERTIES += persist.sys.usb.config=adb
-endif
-
 # Match Lineage's GSI release flag for the inherited configuration.
 # The onn system image is defined by this product's Make package list.
 BUILDING_LINEAGE_GSI := true
@@ -48,6 +43,10 @@ $(call soong_config_set_bool,onn_100135925,preserve_storage_on_mount_failure,tru
 
 ifeq ($(ONN_A17_CHECKPOINT_TRIAL),true)
 $(call soong_config_set_bool,onn_100135925,hold_native_checkpoint,true)
+# Observe the trial before userspace settings load. Product properties take precedence over ODM.
+ifeq ($(TARGET_BUILD_VARIANT),userdebug)
+PRODUCT_PRODUCT_PROPERTIES += persist.sys.usb.config=adb
+endif
 endif
 
 PRODUCT_PACKAGES += \
