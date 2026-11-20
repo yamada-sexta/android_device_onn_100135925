@@ -34,6 +34,9 @@ $(call soong_config_set_bool,onn_100135925,skip_trusty_firmware_build,true)
 
 $(call soong_config_set_bool,onn_100135925,stock_a17_bpf,true)
 
+# The stock kernel mounts the host Virtualization APEX as ext4.
+$(call soong_config_set_bool,onn_100135925,stock_virt_apex_ext4,true)
+
 # First native trials must preserve the installed userdata and its metadata.
 $(call soong_config_set_bool,onn_100135925,preserve_storage_on_mount_failure,true)
 

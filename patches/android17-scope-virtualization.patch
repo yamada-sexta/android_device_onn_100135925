@@ -135,3 +135,39 @@ index d9aa108..bab3460 100644
      tools: ["initrd_bootconfig"],
      srcs: [
          ":microdroid_gki-android16-6.12_initrd_gen_x86_64",
+diff --git a/build/apex/Android.bp b/build/apex/Android.bp
+--- a/build/apex/Android.bp
++++ b/build/apex/Android.bp
+@@ -75,7 +75,15 @@
+     canned_fs_config: "canned_fs_config",
+ }
+ 
+-apex_defaults {
++soong_config_module_type {
++    name: "onn_virt_apex_defaults",
++    module_type: "apex_defaults",
++    config_namespace: "onn_100135925",
++    bool_variables: ["stock_virt_apex_ext4"],
++    properties: ["payload_fs_type"],
++}
++
++onn_virt_apex_defaults {
+     name: "com.android.virt_avf_enabled",
+ 
+     defaults: ["com.android.virt_common"],
+@@ -201,7 +209,14 @@
+         default: unset,
+     }),
+ 
+-    payload_fs_type: "erofs",
++    soong_config_variables: {
++        stock_virt_apex_ext4: {
++            payload_fs_type: "ext4",
++            conditions_default: {
++                payload_fs_type: "erofs",
++            },
++        },
++    },
+     erofs: {
+         pcluster_size: 32768,
+     },
