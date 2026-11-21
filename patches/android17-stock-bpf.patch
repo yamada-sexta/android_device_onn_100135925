@@ -62,34 +62,80 @@ index bee2681..ae8fe94 100644
          integer_overflow: true,
      },
 diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
-index 7ba3247..28348a7 100644
+index 7ba3247..3f83224 100644
 --- a/bpf/loader/NetBpfLoad.cpp
 +++ b/bpf/loader/NetBpfLoad.cpp
-@@ -21,6 +21,9 @@
+@@ -21,6 +21,10 @@
  #include <bpf/btf.h>
  #include <bpf/libbpf.h>
  #include <dirent.h>
 +#ifdef ONN_A17_TRACE_BPF_LOADER
 +#include <dlfcn.h>
++#include <stdarg.h>
 +#endif
  #include <elf.h>
  #include <errno.h>
  #include <error.h>
-@@ -82,6 +85,55 @@ using std::chrono::duration_cast;
+@@ -49,6 +53,9 @@
+ #include <vector>
+ 
+ #include <android-base/cmsg.h>
++#ifdef ONN_A17_TRACE_BPF_LOADER
++#include <android-base/errno_restorer.h>
++#endif
+ #include <android-base/file.h>
+ #include <android-base/logging.h>
+ #include <android-base/macros.h>
+@@ -82,6 +89,90 @@ using std::chrono::duration_cast;
  using std::chrono::milliseconds;
  using std::chrono::steady_clock;
  
 +#ifdef ONN_A17_TRACE_BPF_LOADER
-+#define ONN_BPF_STAGE(fmt, ...) ALOGE("onn bpf trace v3: " fmt, ##__VA_ARGS__)
++// Stock /dev/kmsg rate-limits each open file to ten records per burst.
++// Keep the bounded stage trace separate from libbase's ordinary writer and
++// leave stderr available for fatal messages even after the stage budget.
++[[gnu::format(printf, 2, 3)]]
++static void OnnBpfTrace(bool fatal, const char* format, ...) {
++    android::base::ErrnoRestorer restoreErrno;
++    int fd = STDERR_FILENO;
++    if (!fatal) {
++        constexpr unsigned kMaxStages = 32;
++        constexpr unsigned kStagesPerWriter = 8;
++        static unique_fd stageWriter;
++        static unsigned stageCount = 0;
++        if (stageCount >= kMaxStages) return;
++        if (stageCount++ % kStagesPerWriter == 0) {
++            stageWriter.reset(TEMP_FAILURE_RETRY(open("/dev/kmsg", O_WRONLY | O_CLOEXEC)));
++        }
++        fd = stageWriter.get();
++    }
++    if (fd < 0) return;
++
++    constexpr char kPrefix[] = "<3>NetBpfLoad: onn bpf trace v3: ";
++    constexpr size_t kPrefixSize = sizeof(kPrefix) - 1;
++    char line[256];
++    memcpy(line, kPrefix, kPrefixSize);
++    va_list args;
++    va_start(args, format);
++    const int messageSize = vsnprintf(line + kPrefixSize, sizeof(line) - kPrefixSize, format, args);
++    va_end(args);
++    if (messageSize < 0) return;
++    const size_t length =
++            kPrefixSize + std::min(static_cast<size_t>(messageSize), sizeof(line) - kPrefixSize - 1);
++    line[length] = '\n';
++    TEMP_FAILURE_RETRY(write(fd, line, length + 1));
++}
++
++#define ONN_BPF_STAGE(...) OnnBpfTrace(false, __VA_ARGS__)
 +
 +static void ReportOnnFatal(const char* kind, const void* caller) {
 +    Dl_info info{};
 +    if (dladdr(caller, &info)) {
 +        const auto offset = reinterpret_cast<uintptr_t>(caller) -
 +                            reinterpret_cast<uintptr_t>(info.dli_fbase);
-+        ONN_BPF_STAGE("fatal %s caller offset 0x%" PRIxPTR, kind, offset);
++        OnnBpfTrace(true, "fatal %s caller offset 0x%" PRIxPTR, kind, offset);
 +    } else {
-+        ONN_BPF_STAGE("fatal %s caller unavailable", kind);
++        OnnBpfTrace(true, "fatal %s caller unavailable", kind);
 +    }
 +}
 +
@@ -121,7 +167,7 @@ index 7ba3247..28348a7 100644
 +    va_start(args, format);
 +    vsnprintf(message, sizeof(message), format, args);
 +    va_end(args);
-+    ONN_BPF_STAGE("libc++ assertion: %s", message);
++    OnnBpfTrace(true, "libc++ assertion: %s", message);
 +    __real__ZNSt3__122__libcpp_verbose_abortEPKcz("%s", message);
 +}
 +#else
@@ -131,7 +177,7 @@ index 7ba3247..28348a7 100644
  namespace android {
  namespace bpf {
  
-@@ -140,11 +192,13 @@ class ElfObject {
+@@ -140,11 +231,13 @@ class ElfObject {
      const char * const path;
  
      ElfObject(const char* elfPath) : base(MAP_FAILED), size(0), eh(nullptr), path(elfPath) {
@@ -145,7 +191,7 @@ index 7ba3247..28348a7 100644
          struct stat st;
          if (fstat(fd, &st) < 0) {
              ALOGE("fstat(%s) failed: %s", path, strerror(errno));
-@@ -153,6 +207,7 @@ class ElfObject {
+@@ -153,6 +246,7 @@ class ElfObject {
  
          static const dev_t self_dev = []() {
              struct stat self_st;
@@ -153,7 +199,7 @@ index 7ba3247..28348a7 100644
              if (stat("/proc/self/exe", &self_st) < 0) {
                  ALOGE("stat(/proc/self/exe) failed: %s", strerror(errno));
                  abort();
-@@ -171,11 +226,13 @@ class ElfObject {
+@@ -171,11 +265,13 @@ class ElfObject {
              ALOGE("file %s too small: %zu", path, size);
              abort();
          }
@@ -167,7 +213,7 @@ index 7ba3247..28348a7 100644
          eh = (const Elf64_Ehdr*)base;
          bytes = {(const char*)base, size};
  
-@@ -193,6 +250,7 @@ class ElfObject {
+@@ -193,6 +289,7 @@ class ElfObject {
              ALOGE("file %s symtab not found", path);
              abort();
          }
@@ -175,7 +221,7 @@ index 7ba3247..28348a7 100644
          sortedSymtab.assign(symtab.begin(), symtab.end());
          std::sort(sortedSymtab.begin(), sortedSymtab.end(), symCompare);
      }
-@@ -388,6 +446,16 @@ static unsigned int sanitizeMapFlags(unsigned int map_flags) {
+@@ -388,6 +485,16 @@ static unsigned int sanitizeMapFlags(unsigned int map_flags) {
      return map_flags;
  }
  
@@ -192,7 +238,7 @@ index 7ba3247..28348a7 100644
  static bool mapMatchesExpectations(const unique_fd& fd,
                                     const struct bpf_map_def& mapDef, const enum bpf_map_type type) {
      // bpfGetFd... family of functions require at minimum a 4.14 kernel,
-@@ -402,11 +470,18 @@ static bool mapMatchesExpectations(const unique_fd& fd,
+@@ -402,11 +509,18 @@ static bool mapMatchesExpectations(const unique_fd& fd,
      // all the following should always succeed on a 4.14+ kernel.
      // If they somehow do fail, they'll return -1 (and set errno),
      // which should then cause (among others) a key_size mismatch.
@@ -211,7 +257,7 @@ index 7ba3247..28348a7 100644
  
      // DEVMAPs are readonly from the bpf program side's point of view, as such
      // the kernel in kernel/bpf/devmap.c dev_map_init_map() will set the flag
-@@ -674,6 +749,8 @@ static bool isBtfSupported(enum bpf_map_type type) {
+@@ -674,6 +788,8 @@ static bool isBtfSupported(enum bpf_map_type type) {
  static unique_fd bpfKernelStatsMapFd;
  
  static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
@@ -220,7 +266,7 @@ index 7ba3247..28348a7 100644
          int ret;
          if (mapDef.create_location[0]) {
              ret = bpfFdPin(fd, mapDef.create_location);
-@@ -698,6 +775,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+@@ -698,6 +814,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
                  return -err;
              }
          }
@@ -228,7 +274,7 @@ index 7ba3247..28348a7 100644
          ret = chmod(mapDef.pin_location, mapDef.mode);
          if (ret) {
              const int err = errno;
-@@ -705,6 +783,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+@@ -705,6 +822,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
                    strerror(err));
              return -err;
          }
@@ -236,7 +282,7 @@ index 7ba3247..28348a7 100644
          ret = chown(mapDef.pin_location, (uid_t)mapDef.uid, (gid_t)mapDef.gid);
          if (ret) {
              const int err = errno;
-@@ -713,6 +792,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+@@ -713,6 +831,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
              return -err;
          }
  
@@ -244,7 +290,7 @@ index 7ba3247..28348a7 100644
          if (!strcmp(mapDef.pin_location, "/sys/fs/bpf/tethering/map_test_kernel_stats_map")) {
              bpfKernelStatsMapFd = unique_fd(fcntl(fd.get(), F_DUPFD_CLOEXEC, 0));
              if (!bpfKernelStatsMapFd.ok()) {
-@@ -769,6 +849,7 @@ static enum bpf_map_type sanitizeMapType(enum bpf_map_type type) {
+@@ -769,6 +888,7 @@ static enum bpf_map_type sanitizeMapType(enum bpf_map_type type) {
  
  static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_def> md,
                        vector<unique_fd>& mapFds) {
@@ -252,7 +298,7 @@ index 7ba3247..28348a7 100644
      int ret = 0;
      span<const char> btfData;
      struct btf *btf = NULL;
-@@ -780,13 +861,16 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
+@@ -780,13 +900,16 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
              ALOGE("Failed to read .BTF section, ret:%d", ret);
              return ret;
          }
@@ -269,7 +315,7 @@ index 7ba3247..28348a7 100644
          if (ret) return ret;
      }
  
-@@ -864,11 +948,15 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
+@@ -864,11 +987,15 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
                  req.btf_value_type_id = vTid;
              }
  
@@ -285,7 +331,7 @@ index 7ba3247..28348a7 100644
              } else {
                  ALOGE("bpf_create_map[%s] btf:%d -> %d errno:%d",
                        md[i].name(), haveBtf, fd.get(), saved_errno);
-@@ -880,10 +968,16 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
+@@ -880,10 +1007,16 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
          // When reusing a pinned map, we need to check the map type/sizes/etc match, but for
          // safety (since reuse code path is rare) run these checks even if we just created it.
          // We assume failure is due to pinned map mismatch, hence the 'NOT UNIQUE' return code.
@@ -304,7 +350,7 @@ index 7ba3247..28348a7 100644
  
          mapFds.push_back(std::move(fd));
      }
-@@ -1293,6 +1387,7 @@ int loadProg(const char* const elfPath) {
+@@ -1293,6 +1426,7 @@ int loadProg(const char* const elfPath) {
      span<const struct bpf_map_def> md;
      vector<unique_fd> mapFds;
  
@@ -312,7 +358,7 @@ index 7ba3247..28348a7 100644
      // Read license section - must exist and be NUL terminated.
      if (elfObj.readSectionByName("license", license)) abort();
      if (license.empty()) abort();
-@@ -1300,6 +1395,7 @@ int loadProg(const char* const elfPath) {
+@@ -1300,6 +1434,7 @@ int loadProg(const char* const elfPath) {
  
      ALOGD("Processing ELF object %s (license %s)", elfPath, license.data());
  
@@ -320,7 +366,7 @@ index 7ba3247..28348a7 100644
      int ret = elfObj.readSectionByName(".android_maps", md);
      if (ret == -2) ret = 0; // -2 means there were no maps to read
      if (ret) return ret;
-@@ -1313,6 +1409,7 @@ int loadProg(const char* const elfPath) {
+@@ -1313,6 +1448,7 @@ int loadProg(const char* const elfPath) {
      for (unsigned i = 0; i < mapFds.size(); i++)
          ALOGV("map_fd found at %u is %d in %s", i, mapFds[i].get(), elfPath);
  
@@ -328,7 +374,7 @@ index 7ba3247..28348a7 100644
      ret = readCodeSections(elfObj, cs);
      if (ret == -ENOENT) return 0;
      if (ret) {
-@@ -1320,9 +1417,12 @@ int loadProg(const char* const elfPath) {
+@@ -1320,9 +1456,12 @@ int loadProg(const char* const elfPath) {
          return ret;
      }
  
@@ -341,7 +387,7 @@ index 7ba3247..28348a7 100644
      if (ret) ALOGE("Failed to load programs, loadCodeSections ret=%d", ret);
  
      return ret;
-@@ -1337,11 +1437,13 @@ static bool exists(const char* const path) {
+@@ -1337,11 +1476,13 @@ static bool exists(const char* const path) {
  }
  
  static bool loadObject(const char* const progPath, const bool useLibbpf = true) {
@@ -355,7 +401,7 @@ index 7ba3247..28348a7 100644
      return true;
  }
  
-@@ -1566,16 +1668,19 @@ static int doLoad(char** argv, char * const envp[]) {
+@@ -1566,16 +1707,19 @@ static int doLoad(char** argv, char * const envp[]) {
          return 5;
      }
  
@@ -377,21 +423,21 @@ index 7ba3247..28348a7 100644
          ALOGE("Android 25Q4 requires kernel 5.10.");
          return 7;
      }
-@@ -1902,6 +2007,19 @@ int main(int argc, char** argv, char * const envp[]) {
+@@ -1902,6 +2046,19 @@ int main(int argc, char** argv, char * const envp[]) {
          InitLogging(argv);
      }
  
 +#ifdef ONN_A17_TRACE_BPF_LOADER
-+    ONN_BPF_STAGE("loader started");
 +    // Retain minimal UBSan stderr when init starts this diagnostic executable.
 +    {
 +        unique_fd kernelLog(TEMP_FAILURE_RETRY(open("/dev/kmsg", O_WRONLY | O_CLOEXEC)));
 +        if (kernelLog.get() == STDERR_FILENO) {
 +            (void)kernelLog.release();
 +        } else if (!kernelLog.ok() || TEMP_FAILURE_RETRY(dup2(kernelLog.get(), STDERR_FILENO)) < 0) {
-+            ONN_BPF_STAGE("cannot capture stderr");
++            ALOGE("onn bpf trace v3: cannot capture stderr");
 +        }
 +    }
++    ONN_BPF_STAGE("loader started for onn build 249");
 +#endif
 +
      // U QPR3+: we should never be run twice -- exit if bpf.progs_loaded is already set.
