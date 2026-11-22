@@ -228,7 +228,7 @@ index aec2688..6d2adcb 100644
      }
  
 diff --git a/init/selinux.cpp b/init/selinux.cpp
-index 4baf9a4..5e87e3a 100644
+index 4baf9a4..650685d 100644
 --- a/init/selinux.cpp
 +++ b/init/selinux.cpp
 @@ -56,7 +56,9 @@
@@ -241,7 +241,7 @@ index 4baf9a4..5e87e3a 100644
  #include <sys/wait.h>
  #include <unistd.h>
  
-@@ -687,14 +689,152 @@ void LoadSelinuxPolicyMicrodroid() {
+@@ -687,14 +689,174 @@ void LoadSelinuxPolicyMicrodroid() {
  //  (5) Re-launch snapuserd and attach it to the dm-user devices from step (2).
  //
  // After this sequence, it is safe to enable enforcing mode and continue booting.
@@ -341,38 +341,60 @@ index 4baf9a4..5e87e3a 100644
 +    constexpr size_t kTraceLimit = 16 * 1024;
 +    std::string kernel(kKernelTail, '\0');
 +    const int bytes = TEMP_FAILURE_RETRY(klogctl(KLOG_READ_ALL, kernel.data(), kernel.size()));
-+    std::string trace = "onn-a17-bpf-failure ";
-+    trace.append(status.substr(0, 128)).push_back('\n');
++    std::string trace = "onn-a17-reboot-failure ";
++    trace.append(status.substr(0, 192)).push_back('\n');
 +    if (bytes < 0) {
 +        trace.append("Kernel log read failed: ").append(strerror(errno)).push_back('\n');
 +    } else {
 +        std::string_view remaining(kernel.data(), bytes);
 +        std::string selected;
 +        std::string startup;
++        std::vector<std::string_view> tail;
 +        while (!remaining.empty()) {
 +            const size_t end = remaining.find('\n');
 +            const auto line = remaining.substr(0, end);
 +            remaining.remove_prefix(end == std::string_view::npos ? remaining.size() : end + 1);
++            if (!line.empty()) {
++                tail.push_back(line.substr(0, 512));
++                if (tail.size() > 32) tail.erase(tail.begin());
++            }
 +            if (startup.empty() &&
 +                line.find("onn bpf trace v3: loader started") != std::string_view::npos) {
 +                startup.append(line.substr(0, 256)).push_back('\n');
 +            }
 +            if (line.find("NetBpfLoad:") != std::string_view::npos ||
 +                line.find("BpfLoader:") != std::string_view::npos ||
++                line.find("BpfLoader-rs:") != std::string_view::npos ||
++                line.find("UprobeStatsBpfLoad:") != std::string_view::npos ||
++                line.find("NetdUpdatable:") != std::string_view::npos ||
++                line.find("Netd:") != std::string_view::npos ||
++                line.find("libbpf:") != std::string_view::npos ||
 +                line.find(":netbpfload]") != std::string_view::npos ||
 +                line.find("(netbpfload)") != std::string_view::npos ||
-+                line.find("scontext=u:r:bpfloader:s0") != std::string_view::npos) {
-+                selected.append(line.substr(0, 2048)).push_back('\n');
++                line.find(":bpfloader]") != std::string_view::npos ||
++                line.find("(bpfloader)") != std::string_view::npos ||
++                line.find(":netd]") != std::string_view::npos ||
++                line.find("netd1shot") != std::string_view::npos ||
++                line.find("reboot_on_failure") != std::string_view::npos ||
++                line.find("avc: denied") != std::string_view::npos ||
++                line.find("scontext=u:r:bpfloader:s0") != std::string_view::npos ||
++                line.find("scontext=u:r:netd:s0") != std::string_view::npos) {
++                selected.append(line.substr(0, 1024)).push_back('\n');
 +            }
++        }
++        selected.append("--- kmsg tail ---\n");
++        for (const auto& line : tail) {
++            selected.append(line).push_back('\n');
 +        }
 +        if (selected.size() > kTraceLimit - trace.size()) {
 +            trace += startup;
-+            const size_t remaining = kTraceLimit - trace.size();
-+            selected.erase(0, selected.find('\n', selected.size() - remaining) + 1);
++            const size_t avail = kTraceLimit - trace.size();
++            const size_t cut = selected.find('\n', selected.size() - avail);
++            selected.erase(0, cut == std::string::npos ? selected.size() - avail : cut + 1);
 +        }
-+        trace += selected.empty() ? "No loader records in kernel log\n" : selected;
++        trace += selected.empty() ? "No matching records in kernel log\n" : selected;
 +    }
-+    RecordOnnTrialTrace("onn-a17-bpf-batch.trace", trace, kTraceLimit, false);
++    RecordOnnTrialTrace("onn-a17-reboot-252.trace", trace, kTraceLimit, false);
 +}
 +#endif
 +#endif
@@ -394,7 +416,7 @@ index 4baf9a4..5e87e3a 100644
  
      auto snapuserd_helper = SnapuserdSelinuxHelper::CreateIfNeeded();
      if (snapuserd_helper) {
-@@ -785,6 +925,9 @@ void SetupOverlays() {}
+@@ -785,6 +947,9 @@ void SetupOverlays() {}
  int SetupSelinux(char** argv) {
      SetStdioToDevNull(argv);
      InitKernelLogging(argv);
@@ -432,7 +454,7 @@ index 1a41bfd..496e502 100644
  // those that were created before initial sepolicy load.
  // This must happen before /dev is populated by ueventd.
 diff --git a/init/service.cpp b/init/service.cpp
-index e761285..dfc21df 100644
+index e761285..4fe90c3 100644
 --- a/init/service.cpp
 +++ b/init/service.cpp
 @@ -79,6 +79,15 @@ using android::base::WriteStringToFile;
@@ -451,7 +473,7 @@ index e761285..dfc21df 100644
  static Result<std::string> ComputeContextFromExecutable(const std::string& service_path) {
      std::string computed_context;
  
-@@ -307,10 +316,36 @@ void Service::Reap(const siginfo_t& siginfo) {
+@@ -307,10 +316,35 @@ void Service::Reap(const siginfo_t& siginfo) {
          f(siginfo);
      }
  
@@ -475,21 +497,19 @@ index e761285..dfc21df 100644
      if ((siginfo.si_code != CLD_EXITED || siginfo.si_status != 0) && on_failure_reboot_target_) {
          LOG(ERROR) << "Service " << name_
                     << " has 'reboot_on_failure' option and failed, shutting down system.";
--        trigger_shutdown(*on_failure_reboot_target_);
 +#ifdef ONN_NATIVE_BPF_DIAGNOSTIC
-+        if (name_ == "bpfloader") {
-+            RecordOnnBpfFailure(
-+                    StringPrintf("child si_code=%d si_status=%d", siginfo.si_code, siginfo.si_status));
-+            trigger_shutdown("reboot,recovery");
-+        } else
++        RecordOnnBpfFailure(
++                StringPrintf("service=%s target=%s child si_code=%d si_status=%d",
++                             name_.c_str(), on_failure_reboot_target_->c_str(),
++                             siginfo.si_code, siginfo.si_status));
++        trigger_shutdown("reboot,recovery");
++#else
+         trigger_shutdown(*on_failure_reboot_target_);
 +#endif
-+        {
-+            trigger_shutdown(*on_failure_reboot_target_);
-+        }
      }
  
      if (flags_ & SVC_EXEC) UnSetExec();
-@@ -446,6 +481,14 @@ void Service::DumpState() const {
+@@ -446,9 +480,23 @@ void Service::DumpState() const {
  
  
  Result<void> Service::ExecStart() {
@@ -503,8 +523,17 @@ index e761285..dfc21df 100644
 +#endif
      auto reboot_on_failure = make_scope_guard([this] {
          if (on_failure_reboot_target_) {
++#ifdef ONN_NATIVE_BPF_DIAGNOSTIC
++            RecordOnnBpfFailure(StringPrintf("service=%s target=%s exec_start_failed",
++                                             name_.c_str(), on_failure_reboot_target_->c_str()));
++            trigger_shutdown("reboot,recovery");
++#else
              trigger_shutdown(*on_failure_reboot_target_);
-@@ -462,6 +505,11 @@ Result<void> Service::ExecStart() {
++#endif
+         }
+     });
+ 
+@@ -462,6 +510,11 @@ Result<void> Service::ExecStart() {
      flags_ |= SVC_ONESHOT;
  
      if (auto result = Start(); !result.ok()) {
@@ -516,7 +545,21 @@ index e761285..dfc21df 100644
          return result;
      }
  
-@@ -818,6 +866,11 @@ Result<void> Service::Start() {
+@@ -609,7 +662,13 @@ void Service::RunService(const std::vector<Descriptor>& descriptors,
+ Result<void> Service::Start() {
+     auto reboot_on_failure = make_scope_guard([this] {
+         if (on_failure_reboot_target_) {
++#ifdef ONN_NATIVE_BPF_DIAGNOSTIC
++            RecordOnnBpfFailure(StringPrintf("service=%s target=%s start_failed",
++                                             name_.c_str(), on_failure_reboot_target_->c_str()));
++            trigger_shutdown("reboot,recovery");
++#else
+             trigger_shutdown(*on_failure_reboot_target_);
++#endif
+         }
+     });
+ 
+@@ -818,6 +877,11 @@ Result<void> Service::Start() {
      setsid_finished.Close();
  
      NotifyStateChange("running");

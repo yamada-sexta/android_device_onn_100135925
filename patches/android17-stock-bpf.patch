@@ -62,7 +62,7 @@ index bee2681..ae8fe94 100644
          integer_overflow: true,
      },
 diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
-index 7ba3247..3f83224 100644
+index 7ba3247..665c355 100644
 --- a/bpf/loader/NetBpfLoad.cpp
 +++ b/bpf/loader/NetBpfLoad.cpp
 @@ -21,6 +21,10 @@
@@ -99,7 +99,7 @@ index 7ba3247..3f83224 100644
 +    android::base::ErrnoRestorer restoreErrno;
 +    int fd = STDERR_FILENO;
 +    if (!fatal) {
-+        constexpr unsigned kMaxStages = 32;
++        constexpr unsigned kMaxStages = 48;
 +        constexpr unsigned kStagesPerWriter = 8;
 +        static unique_fd stageWriter;
 +        static unsigned stageCount = 0;
@@ -177,161 +177,7 @@ index 7ba3247..3f83224 100644
  namespace android {
  namespace bpf {
  
-@@ -140,11 +231,13 @@ class ElfObject {
-     const char * const path;
- 
-     ElfObject(const char* elfPath) : base(MAP_FAILED), size(0), eh(nullptr), path(elfPath) {
-+        ONN_BPF_STAGE("ELF open begin %s", path);
-         unique_fd fd(open(path, O_RDONLY | O_CLOEXEC));
-         if (fd < 0) {
-             ALOGE("open(%s) failed: %s", path, strerror(errno));
-             abort();
-         }
-+        ONN_BPF_STAGE("ELF file stat begin");
-         struct stat st;
-         if (fstat(fd, &st) < 0) {
-             ALOGE("fstat(%s) failed: %s", path, strerror(errno));
-@@ -153,6 +246,7 @@ class ElfObject {
- 
-         static const dev_t self_dev = []() {
-             struct stat self_st;
-+            ONN_BPF_STAGE("ELF self stat begin");
-             if (stat("/proc/self/exe", &self_st) < 0) {
-                 ALOGE("stat(/proc/self/exe) failed: %s", strerror(errno));
-                 abort();
-@@ -171,11 +265,13 @@ class ElfObject {
-             ALOGE("file %s too small: %zu", path, size);
-             abort();
-         }
-+        ONN_BPF_STAGE("ELF mmap begin (%zu bytes)", size);
-         base = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
-         if (base == MAP_FAILED) {
-             ALOGE("mmap(%s) failed: %s", path, strerror(errno));
-             abort();
-         }
-+        ONN_BPF_STAGE("ELF validating section table");
-         eh = (const Elf64_Ehdr*)base;
-         bytes = {(const char*)base, size};
- 
-@@ -193,6 +289,7 @@ class ElfObject {
-             ALOGE("file %s symtab not found", path);
-             abort();
-         }
-+        ONN_BPF_STAGE("ELF copying and sorting %zu symbols", symtab.size());
-         sortedSymtab.assign(symtab.begin(), symtab.end());
-         std::sort(sortedSymtab.begin(), sortedSymtab.end(), symCompare);
-     }
-@@ -388,6 +485,16 @@ static unsigned int sanitizeMapFlags(unsigned int map_flags) {
-     return map_flags;
- }
- 
-+// Temporary markers for the first map that aborted on the retained onn kernel.
-+static bool traceOnnTetherErrorMap(const struct bpf_map_def& mapDef) {
-+#ifdef ONN_A17_TRACE_BPF_LOADER
-+    return !strcmp(mapDef.name(), "tether_error_map");
-+#else
-+    (void)mapDef;
-+    return false;
-+#endif
-+}
-+
- static bool mapMatchesExpectations(const unique_fd& fd,
-                                    const struct bpf_map_def& mapDef, const enum bpf_map_type type) {
-     // bpfGetFd... family of functions require at minimum a 4.14 kernel,
-@@ -402,11 +509,18 @@ static bool mapMatchesExpectations(const unique_fd& fd,
-     // all the following should always succeed on a 4.14+ kernel.
-     // If they somehow do fail, they'll return -1 (and set errno),
-     // which should then cause (among others) a key_size mismatch.
-+    const bool trace = traceOnnTetherErrorMap(mapDef);
-+    if (trace) ONN_BPF_STAGE("first map query info");
-     int fd_type = bpfGetFdMapType(fd);
-+    if (trace) ONN_BPF_STAGE("first map type %d", fd_type);
-     int fd_key_size = bpfGetFdKeySize(fd);
-+    if (trace) ONN_BPF_STAGE("first map key size %d", fd_key_size);
-     int fd_value_size = bpfGetFdValueSize(fd);
-+    if (trace) ONN_BPF_STAGE("first map value size %d", fd_value_size);
-     int fd_max_entries = bpfGetFdMaxEntries(fd);
-+    if (trace) ONN_BPF_STAGE("first map entries %d", fd_max_entries);
-     int fd_map_flags = bpfGetFdMapFlags(fd);
-+    if (trace) ONN_BPF_STAGE("first map flags %d", fd_map_flags);
- 
-     // DEVMAPs are readonly from the bpf program side's point of view, as such
-     // the kernel in kernel/bpf/devmap.c dev_map_init_map() will set the flag
-@@ -674,6 +788,8 @@ static bool isBtfSupported(enum bpf_map_type type) {
- static unique_fd bpfKernelStatsMapFd;
- 
- static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
-+        const bool trace = traceOnnTetherErrorMap(mapDef);
-+        if (trace) ONN_BPF_STAGE("first map begin pin");
-         int ret;
-         if (mapDef.create_location[0]) {
-             ret = bpfFdPin(fd, mapDef.create_location);
-@@ -698,6 +814,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
-                 return -err;
-             }
-         }
-+        if (trace) ONN_BPF_STAGE("first map pin complete");
-         ret = chmod(mapDef.pin_location, mapDef.mode);
-         if (ret) {
-             const int err = errno;
-@@ -705,6 +822,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
-                   strerror(err));
-             return -err;
-         }
-+        if (trace) ONN_BPF_STAGE("first map chmod complete");
-         ret = chown(mapDef.pin_location, (uid_t)mapDef.uid, (gid_t)mapDef.gid);
-         if (ret) {
-             const int err = errno;
-@@ -713,6 +831,7 @@ static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
-             return -err;
-         }
- 
-+        if (trace) ONN_BPF_STAGE("first map chown complete");
-         if (!strcmp(mapDef.pin_location, "/sys/fs/bpf/tethering/map_test_kernel_stats_map")) {
-             bpfKernelStatsMapFd = unique_fd(fcntl(fd.get(), F_DUPFD_CLOEXEC, 0));
-             if (!bpfKernelStatsMapFd.ok()) {
-@@ -769,6 +888,7 @@ static enum bpf_map_type sanitizeMapType(enum bpf_map_type type) {
- 
- static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_def> md,
-                       vector<unique_fd>& mapFds) {
-+    ONN_BPF_STAGE("maps begin for %s (%zu)", elfObj.path, md.size());
-     int ret = 0;
-     span<const char> btfData;
-     struct btf *btf = NULL;
-@@ -780,13 +900,16 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
-             ALOGE("Failed to read .BTF section, ret:%d", ret);
-             return ret;
-         }
-+        ONN_BPF_STAGE("BTF parse begin (%zu bytes)", btfData.size());
-         btf = btf__new(btfData.data(), btfData.size());
-         if (btf == NULL) {
-             ALOGE("btf__new failed, errno: %d", errno);
-             return -errno;
-         }
- 
-+        ONN_BPF_STAGE("BTF kernel load begin");
-         ret = loadBtf(elfObj, btf);
-+        ONN_BPF_STAGE("BTF kernel load result %d", ret);
-         if (ret) return ret;
-     }
- 
-@@ -864,11 +987,15 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
-                 req.btf_value_type_id = vTid;
-             }
- 
-+            if (traceOnnTetherErrorMap(md[i])) ONN_BPF_STAGE("first map create begin");
-             fd.reset(bpf(BPF_MAP_CREATE, req));
-             saved_errno = errno;
-             if (fd.ok()) {
-                 ALOGD("bpf_create_map[%s] btf:%d -> %d",
-                       md[i].name(), haveBtf, fd.get());
-+                if (traceOnnTetherErrorMap(md[i])) {
-+                    ONN_BPF_STAGE("first map create returned fd %d", fd.get());
-+                }
-             } else {
-                 ALOGE("bpf_create_map[%s] btf:%d -> %d errno:%d",
-                       md[i].name(), haveBtf, fd.get(), saved_errno);
-@@ -880,10 +1007,16 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
+@@ -880,10 +971,16 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
          // When reusing a pinned map, we need to check the map type/sizes/etc match, but for
          // safety (since reuse code path is rare) run these checks even if we just created it.
          // We assume failure is due to pinned map mismatch, hence the 'NOT UNIQUE' return code.
@@ -350,43 +196,115 @@ index 7ba3247..3f83224 100644
  
          mapFds.push_back(std::move(fd));
      }
-@@ -1293,6 +1426,7 @@ int loadProg(const char* const elfPath) {
-     span<const struct bpf_map_def> md;
-     vector<unique_fd> mapFds;
+@@ -1179,11 +1276,23 @@ static int prepareLoadProgs(const struct bpf_object* obj, const vector<codeSecti
  
-+    ONN_BPF_STAGE("ELF reading license");
-     // Read license section - must exist and be NUL terminated.
-     if (elfObj.readSectionByName("license", license)) abort();
-     if (license.empty()) abort();
-@@ -1300,6 +1434,7 @@ int loadProg(const char* const elfPath) {
+         if (api_level_full < cs[i].prog_def->min_api_level_full ||
+             api_level_full >= cs[i].prog_def->max_api_level_full) {
+-            ALOGD("skipping prog %s: api %d is outside required range [%d, %d)",
+-                  cs[i].prog_def->name(), api_level_full,
+-                  cs[i].prog_def->min_api_level_full, cs[i].prog_def->max_api_level_full);
+-            bpf_program__set_autoload(prog, false);
+-            continue;
++            const bool allowOnnStockStats =
++                    useOnnStockKernelCompatibility(api_level_full) &&
++                    min_kver == KVER(4, 19, 0) &&
++                    max_kver == KVER(5, 4, 0) &&
++                    cs[i].prog_def->max_api_level_full == NETBPFLOAD_25Q2_VER &&
++                    (!strcmp(cs[i].prog_def->pin_location,
++                             "/sys/fs/bpf/netd_shared/prog_netd_ingress_stats") ||
++                     !strcmp(cs[i].prog_def->pin_location,
++                             "/sys/fs/bpf/netd_shared/prog_netd_egress_stats"));
++            if (!allowOnnStockStats) {
++                ALOGD("skipping prog %s: api %d is outside required range [%d, %d)",
++                      cs[i].prog_def->name(), api_level_full,
++                      cs[i].prog_def->min_api_level_full, cs[i].prog_def->max_api_level_full);
++                bpf_program__set_autoload(prog, false);
++                continue;
++            }
++            ONN_BPF_STAGE("allowing 4.19 stats prog %s", cs[i].prog_def->pin_location);
+         }
  
-     ALOGD("Processing ELF object %s (license %s)", elfPath, license.data());
+         if (cs[i].prog_def->optional) {
+@@ -1257,31 +1366,58 @@ static int loadProgByLibbpf(const char* const elfPath) {
+         .bpf_token_path = "",
+     );
+     struct bpf_object* obj = bpf_object__open_file(elfPath, &opts);
+-    if (!obj) return -1;
++    if (!obj) {
++        ONN_BPF_STAGE("libbpf open failed for %s errno=%d", elfPath, errno);
++        return -1;
++    }
+     auto objGuard = base::make_scope_guard([&obj] { bpf_object__close(obj); });
  
-+    ONN_BPF_STAGE("ELF reading Android map metadata");
-     int ret = elfObj.readSectionByName(".android_maps", md);
-     if (ret == -2) ret = 0; // -2 means there were no maps to read
-     if (ret) return ret;
-@@ -1313,6 +1448,7 @@ int loadProg(const char* const elfPath) {
-     for (unsigned i = 0; i < mapFds.size(); i++)
-         ALOGV("map_fd found at %u is %d in %s", i, mapFds[i].get(), elfPath);
+     ret = elfObj.readSectionByName(".android_maps", md);
+-    if (ret) return ret;
++    if (ret) {
++        ONN_BPF_STAGE("libbpf read maps failed for %s ret=%d", elfPath, ret);
++        return ret;
++    }
  
-+    ONN_BPF_STAGE("maps complete; reading programs for %s", elfPath);
+     ret = prepareLoadMaps(obj, md);
+-    if (ret) return ret;
++    if (ret) {
++        ONN_BPF_STAGE("libbpf prepareMaps failed for %s ret=%d", elfPath, ret);
++        return ret;
++    }
+ 
      ret = readCodeSections(elfObj, cs);
-     if (ret == -ENOENT) return 0;
-     if (ret) {
-@@ -1320,9 +1456,12 @@ int loadProg(const char* const elfPath) {
-         return ret;
-     }
+-    if (ret && ret != -ENOENT) return ret;
++    if (ret && ret != -ENOENT) {
++        ONN_BPF_STAGE("libbpf readCode failed for %s ret=%d", elfPath, ret);
++        return ret;
++    }
  
-+    ONN_BPF_STAGE("relocating programs for %s (%zu)", elfPath, cs.size());
+     ret = prepareLoadProgs(obj, cs);
+-    if (ret) return ret;
++    if (ret) {
++        ONN_BPF_STAGE("libbpf prepareProgs failed for %s ret=%d", elfPath, ret);
++        return ret;
++    }
+ 
+     ret = bpf_object__load(obj);
+-    if (ret) return ret;
++    if (ret) {
++        ONN_BPF_STAGE("libbpf load failed for %s ret=%d errno=%d", elfPath, ret, errno);
++        return ret;
++    }
+     // On Linux Kernels older than 4.18 BPF_BTF_LOAD command doesn't exist.
+-    if (isAtLeastKernelVersion(4, 19) && bpf_object__btf_fd(obj) < 0) return -1;
++    if (isAtLeastKernelVersion(4, 19) && bpf_object__btf_fd(obj) < 0) {
++        ONN_BPF_STAGE("libbpf missing btf_fd for %s", elfPath);
++        return -1;
++    }
+ 
+     ret = pinMaps(obj, md);
+-    if (ret) return ret;
++    if (ret) {
++        ONN_BPF_STAGE("libbpf pinMaps failed for %s ret=%d", elfPath, ret);
++        return ret;
++    }
+ 
+     ret = pinProgs(obj, cs);
+-    if (ret) return ret;
++    if (ret) {
++        ONN_BPF_STAGE("libbpf pinProgs failed for %s ret=%d", elfPath, ret);
++        return ret;
++    }
+ 
+     return 0;
+ }
+@@ -1323,7 +1459,10 @@ int loadProg(const char* const elfPath) {
      applyMapRelo(elfObj, md, mapFds, cs);
  
-+    ONN_BPF_STAGE("loading programs for %s", elfPath);
      ret = loadCodeSections(elfObj, cs, license.data());
-+    ONN_BPF_STAGE("program load result %d for %s", ret, elfPath);
-     if (ret) ALOGE("Failed to load programs, loadCodeSections ret=%d", ret);
+-    if (ret) ALOGE("Failed to load programs, loadCodeSections ret=%d", ret);
++    if (ret) {
++        ONN_BPF_STAGE("program load failed %d for %s", ret, elfPath);
++        ALOGE("Failed to load programs, loadCodeSections ret=%d", ret);
++    }
  
      return ret;
+ }
 @@ -1337,11 +1476,13 @@ static bool exists(const char* const path) {
  }
  
@@ -423,7 +341,31 @@ index 7ba3247..3f83224 100644
          ALOGE("Android 25Q4 requires kernel 5.10.");
          return 7;
      }
-@@ -1902,6 +2046,19 @@ int main(int argc, char** argv, char * const envp[]) {
+@@ -1863,6 +2007,7 @@ static int doLoad(char** argv, char * const envp[]) {
+ 
+     // leave a flag that we're done
+     if (!createDir("/sys/fs/bpf/netd_shared/mainline_done")) return 41;
++    ONN_BPF_STAGE("mainline_done created");
+ 
+     // platform bpfloader will only succeed when run as root
+     if (!runningAsRoot) {
+@@ -1874,6 +2019,7 @@ static int doLoad(char** argv, char * const envp[]) {
+ 
+     // unreachable before U QPR3
+     if (exists(uprobestatsBpfLoader)) {
++      ONN_BPF_STAGE("execve %s", uprobestatsBpfLoader);
+       ALOGI("done, transferring control to uprobestatsbpfload.");
+       const char *args[] = {
+           uprobestatsBpfLoader,
+@@ -1885,6 +2031,7 @@ static int doLoad(char** argv, char * const envp[]) {
+     }
+ 
+     // platform BpfLoader *needs* to run as root
++    ONN_BPF_STAGE("execve %s", platformBpfLoader);
+     const char * args[] = { platformBpfLoader, NULL, };
+     execve(args[0], (char**)args, envp);
+     ALOGE("FATAL: execve('%s'): %d[%s]", platformBpfLoader, errno, strerror(errno));
+@@ -1902,6 +2049,19 @@ int main(int argc, char** argv, char * const envp[]) {
          InitLogging(argv);
      }
  
@@ -437,22 +379,25 @@ index 7ba3247..3f83224 100644
 +            ALOGE("onn bpf trace v3: cannot capture stderr");
 +        }
 +    }
-+    ONN_BPF_STAGE("loader started for onn build 249");
++    ONN_BPF_STAGE("loader started for onn build 253 (%s)", argc >= 2 ? argv[1] : "init");
 +#endif
 +
      // U QPR3+: we should never be run twice -- exit if bpf.progs_loaded is already set.
      if (GetIntProperty("bpf.progs_loaded", 0) && !getuid()) {
          ALOGE("bpf.progs_loaded already set to 1 - exiting.");
 diff --git a/bpf/netd/Android.bp b/bpf/netd/Android.bp
-index 7122d67..656797b 100644
+index 7122d67..0db7315 100644
 --- a/bpf/netd/Android.bp
 +++ b/bpf/netd/Android.bp
-@@ -28,6 +28,10 @@ cc_library {
+@@ -28,6 +28,13 @@ cc_library {
          symbol_file: "libnetd_updatable.map.txt",
      },
      defaults: ["netd_defaults"],
 +    cflags: select(soong_config_variable("onn_100135925", "stock_a17_bpf"), {
 +        true: ["-DONN_A17_STOCK_BPF"],
++        default: [],
++    }) + select(soong_config_variable("onn_100135925", "trace_native_bpf_failure"), {
++        true: ["-DONN_A17_TRACE_BPF_LOADER"],
 +        default: [],
 +    }),
      header_libs: [
@@ -472,3 +417,190 @@ index 9b57548..b14d040 100644
          return Error() << "25Q2+ platform with kernel version < 5.4.0 is unsupported";
      }
  
+diff --git a/bpf/netd/NetdUpdatable.cpp b/bpf/netd/NetdUpdatable.cpp
+index 8b2b4dc..c7c5f0a 100644
+--- a/bpf/netd/NetdUpdatable.cpp
++++ b/bpf/netd/NetdUpdatable.cpp
+@@ -20,11 +20,46 @@
+ 
+ #include <android-base/logging.h>
+ #include <android-base/result.h>
++#ifdef ONN_A17_TRACE_BPF_LOADER
++#include <fcntl.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#endif
+ 
+ #include "NetdUpdatablePublic.h"
+ 
+ static android::net::BpfHandler sBpfHandler;
+ 
++#ifdef ONN_A17_TRACE_BPF_LOADER
++static void OnnNetdKmsg(const std::string& msg) {
++    int fd = TEMP_FAILURE_RETRY(open("/dev/kmsg", O_WRONLY | O_CLOEXEC));
++    if (fd < 0) return;
++    std::string line = "<3>NetdUpdatable: " + msg + "\n";
++    TEMP_FAILURE_RETRY(write(fd, line.data(), line.size()));
++    close(fd);
++}
++
++static int OnnNetdErrorCode(const std::string& msg) {
++    if (msg.find("unsupported") != std::string::npos) return 21;
++    if (msg.find("Opening cgroup") != std::string::npos) return 22;
++    if (msg.find("Failed to get program") != std::string::npos) return 23;
++    if (msg.find("attach failed") != std::string::npos) return 24;
++    if (msg.find("RLIMIT_MEMLOCK") != std::string::npos) return 25;
++    if (msg.find("map create") != std::string::npos) return 26;
++    if (msg.find("map write") != std::string::npos) return 27;
++    if (msg.find("SIOCGIFFLAGS") != std::string::npos ||
++        msg.find("SIOCSIFFLAGS") != std::string::npos ||
++        msg.find("socket6udp") != std::string::npos) return 28;
++    if (msg.find("socket6tcp") != std::string::npos ||
++        msg.find("bind") != std::string::npos ||
++        msg.find("listen") != std::string::npos ||
++        msg.find("connect") != std::string::npos ||
++        msg.find("accept") != std::string::npos) return 29;
++    return 30;
++}
++#endif
++
+ int libnetd_updatable_init(const char* cg2_path) {
+     android::base::InitLogging(/*argv=*/nullptr);
+     LOG(INFO) << __func__ << ": Initializing";
+@@ -32,8 +67,18 @@ int libnetd_updatable_init(const char* cg2_path) {
+     android::base::Result<void> ret = sBpfHandler.init(cg2_path);
+     if (!ret.ok()) {
+         LOG(ERROR) << __func__ << ": Failed: " << ret.error().message();
++#ifdef ONN_A17_TRACE_BPF_LOADER
++        OnnNetdKmsg("init failed: " + ret.error().message() +
++                    " (errno=" + std::to_string(ret.error().code()) + ")");
++        if (getenv("NETD_ONESHOT") != nullptr) {
++            _exit(OnnNetdErrorCode(ret.error().message()));
++        }
++#endif
+         abort();
+     }
++#ifdef ONN_A17_TRACE_BPF_LOADER
++    OnnNetdKmsg("init ok");
++#endif
+     return 0;
+ }
+ 
+diff --git a/service/native/libs/libeventpolling/LocalNetEventHandler.cpp b/service/native/libs/libeventpolling/LocalNetEventHandler.cpp
+index 59c2844..ada96cd 100644
+--- a/service/native/libs/libeventpolling/LocalNetEventHandler.cpp
++++ b/service/native/libs/libeventpolling/LocalNetEventHandler.cpp
+@@ -36,18 +36,24 @@ using bpf::RingbufEventPoller;
+ LocalNetEventHandler::LocalNetEventRingbuf *LocalNetEventHandler::GetRingbuf() {
+     static LocalNetEventRingbuf *const sRingbuf =
+         []() -> LocalNetEventRingbuf * {
+-        auto rb = std::make_unique<LocalNetEventRingbuf>(
+-            LOCAL_NET_NOTE_OP_RINGBUF_PATH);
+-        return rb.release();
++        auto rb = LocalNetEventRingbuf::Create(LOCAL_NET_NOTE_OP_RINGBUF_PATH);
++        if (!rb.ok()) {
++            ALOGW("Local net event ringbuf unavailable: %s",
++                  rb.error().message().c_str());
++            return nullptr;
++        }
++        return rb.value().release();
+     }();
+     return sRingbuf;
+ }
+ 
+ // static
+ std::vector<uint32_t> LocalNetEventHandler::ConsumeAll() {
++    LocalNetEventRingbuf *rb = GetRingbuf();
++    if (!rb) return {};
+     std::vector<uint32_t> uids_pids;
+     base::Result<int> ret =
+-        GetRingbuf()->ConsumeAll([&](const LocalNetNoteOp &event) {
++        rb->ConsumeAll([&](const LocalNetNoteOp &event) {
+             uids_pids.push_back(event.uid);
+             uids_pids.push_back(event.pid);
+         });
+diff --git a/service/native/libs/libeventpolling/LoopbackEventHandler.cpp b/service/native/libs/libeventpolling/LoopbackEventHandler.cpp
+index 942bbf6..9a7add5 100644
+--- a/service/native/libs/libeventpolling/LoopbackEventHandler.cpp
++++ b/service/native/libs/libeventpolling/LoopbackEventHandler.cpp
+@@ -53,8 +53,14 @@ bpf::RingbufEventPoller<LoopbackAccessEvent> *
+ LoopbackEventHandler::GetPoller() {
+     static bpf::RingbufEventPoller<LoopbackAccessEvent> *const sPoller =
+         []() -> bpf::RingbufEventPoller<LoopbackAccessEvent> * {
+-        auto rb = std::make_unique<BpfRingbuf<LoopbackAccessEvent>>(
++        auto rbRes = BpfRingbuf<LoopbackAccessEvent>::Create(
+             LOOPBACK_ACCESS_RINGBUF_NETD_PATH);
++        if (!rbRes.ok()) {
++            ALOGW("Loopback access ringbuf unavailable: %s",
++                  rbRes.error().message().c_str());
++            return nullptr;
++        }
++        auto rb = std::move(rbRes.value());
+ 
+         auto callback = [](const std::vector<LoopbackAccessEvent> &events) {
+             for (const LoopbackAccessEvent &event : events) {
+diff --git a/service/native/libs/libeventpolling/include/libeventpolling/LocalNetEventHandler.h b/service/native/libs/libeventpolling/include/libeventpolling/LocalNetEventHandler.h
+index ce46620..c4d66e2 100644
+--- a/service/native/libs/libeventpolling/include/libeventpolling/LocalNetEventHandler.h
++++ b/service/native/libs/libeventpolling/include/libeventpolling/LocalNetEventHandler.h
+@@ -16,8 +16,10 @@
+ 
+ #pragma once
+ 
++#include <memory>
+ #include <vector>
+ 
++#include <android-base/result.h>
+ #include <android-base/unique_fd.h>
+ #include <bpf/RingbufEventPoller.h>
+ 
+@@ -36,7 +38,8 @@ class LocalNetEventHandler {
+     // Returns a duplicate of the ring buffer file descriptor. This is needed so
+     // we can pass the file descriptor via jni for use in polling in java.
+     static android::base::unique_fd GetNewRingbufFd() {
+-        return GetRingbuf()->GetDuplicateFd();
++        LocalNetEventRingbuf *rb = GetRingbuf();
++        return rb ? rb->GetDuplicateFd() : android::base::unique_fd();
+     }
+ 
+     // Consumes all available events in the ring buffer. Returns a list of
+@@ -48,13 +51,23 @@ class LocalNetEventHandler {
+   private:
+     class LocalNetEventRingbuf : public bpf::BpfRingbuf<LocalNetNoteOp> {
+       public:
+-        LocalNetEventRingbuf(const char *path)
+-            : BpfRingbuf<LocalNetNoteOp>(path) {}
++        static android::base::Result<std::unique_ptr<LocalNetEventRingbuf>>
++        Create(const char *path) {
++            auto rb =
++                std::unique_ptr<LocalNetEventRingbuf>(new LocalNetEventRingbuf);
++            if (auto status = rb->Init(path); !status.ok()) {
++                return status.error();
++            }
++            return rb;
++        }
+ 
+         android::base::unique_fd GetDuplicateFd() {
+             return android::base::unique_fd(
+                 fcntl(mRingFd.get(), F_DUPFD_CLOEXEC, 0));
+         }
++
++      private:
++        LocalNetEventRingbuf() : BpfRingbuf<LocalNetNoteOp>() {}
+     };
+ 
+     static LocalNetEventRingbuf *GetRingbuf();
+diff --git a/service/src/com/android/server/connectivity/LocalNetEventListener.java b/service/src/com/android/server/connectivity/LocalNetEventListener.java
+index e8d495c..9cd0718 100644
+--- a/service/src/com/android/server/connectivity/LocalNetEventListener.java
++++ b/service/src/com/android/server/connectivity/LocalNetEventListener.java
+@@ -98,7 +98,7 @@ public class LocalNetEventListener {
+         if (mStarted) {
+             return;
+         }
+-        if (mMetricsEnabled || mNoteOpsEnabled) {
++        if ((mMetricsEnabled || mNoteOpsEnabled) && mRingbufFd != null) {
+             mLooper.getQueue().addOnFileDescriptorEventListener(mRingbufFd,
+                     EVENT_INPUT | EVENT_ERROR, this::consumeEvents);
+         }

@@ -1,0 +1,44 @@
+diff --git a/loader/Android.bp b/loader/Android.bp
+index 9eaf974..bede7c2 100644
+--- a/loader/Android.bp
++++ b/loader/Android.bp
+@@ -81,6 +81,10 @@ rust_defaults {
+     srcs: [
+         "bpfloader.rs",
+     ],
++    cfgs: select(soong_config_variable("onn_100135925", "stock_a17_bpf"), {
++        true: ["onn_a17_stock_bpf"],
++        default: [],
++    }),
+     rustlibs: [
+         "libbpf_android_bindgen",
+         "libandroid_bpfprogs_flags",
+diff --git a/loader/bpfloader.rs b/loader/bpfloader.rs
+index f23d882..8bf01d5 100644
+--- a/loader/bpfloader.rs
++++ b/loader/bpfloader.rs
+@@ -49,6 +49,10 @@ const fn kver(a: u32, b: u32, c: u32) -> u32 {
+ }
+ 
+ const KVER_NONE: u32 = kver(0, 0, 0);
++#[cfg(onn_a17_stock_bpf)]
++const KVER_5_8: u32 = kver(5, 8, 0);
++#[cfg(onn_a17_stock_bpf)]
++const KVER_5_10: u32 = kver(5, 10, 0);
+ const KVER_6_1: u32 = kver(6, 1, 0);
+ const KVER_INF: u32 = 0xFFFFFFFF;
+ 
+@@ -332,7 +336,13 @@ const FILE_ARR: &[BpfFileDesc] = &[
+         filename: "/system/etc/bpf/bpfRingbufProg.bpf",
+         critical: true,
+         skip_on_user: true,
++        #[cfg(onn_a17_stock_bpf)]
++        maps: &[MapDesc::new_kver(GID_ROOT, PERM_GRW, KVER_5_8, "test_ringbuf")],
++        #[cfg(not(onn_a17_stock_bpf))]
+         maps: &[MapDesc::new(GID_ROOT, PERM_GRW, "test_ringbuf")],
++        #[cfg(onn_a17_stock_bpf)]
++        progs: &[ProgDesc::new_kver(GID_ROOT, KVER_5_10, "skfilter_ringbuf_test")],
++        #[cfg(not(onn_a17_stock_bpf))]
+         progs: &[ProgDesc::new(GID_ROOT, "skfilter_ringbuf_test")],
+         ..BPF_FILE_DESC_DEFAULT
+     },
