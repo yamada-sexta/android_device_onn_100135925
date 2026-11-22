@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- At 160 dpi (1dp = 1px), DefaultDeviceEntrySection sizes the lock icon box to
+         72px (2 * 36dp). AOSP's 48px padding exceeds half the box width, inverting the
+         bounds to -24px and rendering the unlock icon tiny and upside down. Match the
+         standard 480dpi ratio (48/216 = 16/72) so the icon renders upright at 40dp. -->
+    <dimen name="lock_icon_padding">16px</dimen>
+</resources>
