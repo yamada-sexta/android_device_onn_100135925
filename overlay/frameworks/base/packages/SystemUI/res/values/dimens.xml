@@ -6,4 +6,7 @@
          bounds to -24px and rendering the unlock icon tiny and upside down. Match the
          standard 480dpi ratio (48/216 = 16/72) so the icon renders upright at 40dp. -->
     <dimen name="lock_icon_padding">16px</dimen>
+    <!-- Physical power button is at ~25% from top on the right edge in portrait
+         (left 25% along the top edge in ROTATION_90 landscape): 0.25 * 1280 = 320px. -->
+    <dimen name="physical_power_button_center_screen_location_y">320px</dimen>
 </resources>

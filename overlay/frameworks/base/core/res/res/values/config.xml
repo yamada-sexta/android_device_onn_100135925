@@ -80,6 +80,9 @@
     <!-- Enable per-app aspect ratio selector (including full screen) in Settings for tablet use. -->
     <bool name="config_appCompatUserAppAspectRatioSettingsIsEnabled">true</bool>
     <bool name="config_appCompatUserAppAspectRatioFullscreenIsEnabled">true</bool>
+    <!-- Allow lock screen rotation and all 4 tablet orientations. -->
+    <bool name="config_enableLockScreenRotation">true</bool>
+    <bool name="config_allowAllRotations">true</bool>
     <!-- Override the retained vendor overlay's older OEM doze component. -->
     <string name="config_dozeComponent" translatable="false">com.android.systemui/com.android.systemui.doze.DozeService</string>
 </resources>

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Stock tee.rc runs non-recursive `restorecon /mnt/vendor/persist`. Ensure
+# /mnt/vendor/persist/mcRegistry and its Trustonic failure records retain
+# their vendor_file_contexts label (persist_data_file) so hal_gatekeeper_default
+# can enroll and verify lock-screen credentials under enforcing SELinux.
+on post-fs
+    restorecon_recursive /mnt/vendor/persist
+
+on post-fs-data
+    restorecon_recursive /mnt/vendor/persist

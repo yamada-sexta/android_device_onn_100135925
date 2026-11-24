@@ -56,3 +56,11 @@ endif
 PRODUCT_PACKAGES += \
     onn_legacy_fcm5 \
     onn_legacy_fcm6_hals
+
+# Default to ROTATION_90 landscape (front camera on top, power button top-left)
+# while preserving portrait natural coordinates for touch, cameras, and power reveal.
+PRODUCT_SYSTEM_PROPERTIES += \
+    ro.bootanim.set_orientation_logical_0=ORIENTATION_90
+
+PRODUCT_COPY_FILES += \
+    device/onn/100135925/init/init.onn.persist.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.onn.persist.rc
