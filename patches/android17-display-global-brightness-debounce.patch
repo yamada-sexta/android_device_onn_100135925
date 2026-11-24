@@ -1,7 +1,69 @@
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardSecurityContainer.java b/packages/SystemUI/src/com/android/keyguard/KeyguardSecurityContainer.java
+index 35569d72..941676ab 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardSecurityContainer.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardSecurityContainer.java
+@@ -413,6 +413,8 @@ public class KeyguardSecurityContainer extends ConstraintLayout {
+         }
+     }
+ 
++    private float mPendingTouchX = Float.NaN;
++
+     private void setupViewMode() {
+         if (mSecurityViewFlipper == null || mGlobalSettings == null
+                 || mFalsingManager == null || mUserSwitcherController == null) {
+@@ -421,6 +423,9 @@ public class KeyguardSecurityContainer extends ConstraintLayout {
+ 
+         mViewMode.init(this, mGlobalSettings, mSecurityViewFlipper, mFalsingManager,
+                 mUserSwitcherController, mFalsingA11yDelegate, mBouncerInteractor);
++        if (!Float.isNaN(mPendingTouchX)) {
++            mViewMode.updatePositionByTouchX(mPendingTouchX);
++        }
+     }
+ 
+     @Mode int getMode() {
+@@ -433,6 +438,7 @@ public class KeyguardSecurityContainer extends ConstraintLayout {
+      * that the user last interacted with.
+      */
+     void updatePositionByTouchX(float x) {
++        mPendingTouchX = x;
+         mViewMode.updatePositionByTouchX(x);
+     }
+ 
+@@ -1457,7 +1463,11 @@ public class KeyguardSecurityContainer extends ConstraintLayout {
+          */
+         @Override
+         public void updatePositionByTouchX(float x) {
+-            boolean isTouchOnLeft = x <= mView.getWidth() / 2f;
++            int width = mView.getWidth();
++            if (width <= 0) {
++                width = mView.getResources().getDisplayMetrics().widthPixels;
++            }
++            boolean isTouchOnLeft = x <= width / 2f;
+             updateSideSetting(isTouchOnLeft);
+             updateSecurityViewLocation(isTouchOnLeft, /* animate= */false);
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowViewController.java b/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowViewController.java
+index 0bdb7449..06aad4ff 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowViewController.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowViewController.java
+@@ -420,6 +420,10 @@ public class NotificationShadeWindowViewController implements Dumpable {
+                     mTouchCancelled = false;
+                     mDownEvent = ev;
+                     mService.userActivity();
++                    if (mStatusBarStateController.getState() == KEYGUARD
++                            && !mPrimaryBouncerInteractor.isBouncerShowing()) {
++                        mPrimaryBouncerInteractor.setKeyguardPosition(ev.getX());
++                    }
+                 } else if (ev.getActionMasked() == MotionEvent.ACTION_UP
+                         || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                     mTouchActive = false;
 diff --git a/services/core/java/com/android/server/display/DisplayDeviceConfig.java b/services/core/java/com/android/server/display/DisplayDeviceConfig.java
+index f25b593c..48c2496e 100644
 --- a/services/core/java/com/android/server/display/DisplayDeviceConfig.java
 +++ b/services/core/java/com/android/server/display/DisplayDeviceConfig.java
-@@ -2080,2 +2080,8 @@
+@@ -2078,6 +2078,12 @@ public class DisplayDeviceConfig {
+         loadBrightnessChangeThresholdsFromXml();
+         loadAutoBrightnessConfigsFromConfigXml();
          loadAutoBrightnessAvailableFromConfigXml();
 +        // Resource-only displays need the same debounce initialization as DDC displays.
 +        loadAutoBrightnessBrighteningLightDebounce(null);
@@ -10,13 +72,20 @@ diff --git a/services/core/java/com/android/server/display/DisplayDeviceConfig.j
 +        loadAutoBrightnessBrighteningLightDebounceIdle(null);
 +        loadAutoBrightnessDarkeningLightDebounceIdle(null);
          loadRefreshRateSetting(null);
+         loadBrightnessCapForWearBedtimeModeFromConfigXml();
+         loadIdleScreenRefreshRateTimeoutConfigs(null);
 diff --git a/services/tests/displayservicetests/src/com/android/server/display/DisplayDeviceConfigTest.java b/services/tests/displayservicetests/src/com/android/server/display/DisplayDeviceConfigTest.java
+index b36ccf13..68fd0249 100644
 --- a/services/tests/displayservicetests/src/com/android/server/display/DisplayDeviceConfigTest.java
 +++ b/services/tests/displayservicetests/src/com/android/server/display/DisplayDeviceConfigTest.java
-@@ -370,2 +370,6 @@
+@@ -368,6 +368,10 @@ public final class DisplayDeviceConfigTest {
+     public void testConfigValuesFromConfigResource() {
+         setupDisplayDeviceConfigFromConfigResourceFile();
          verifyConfigValuesFromConfigResource();
 +        assertEquals(3000, mDisplayDeviceConfig.getAutoBrightnessBrighteningLightDebounce());
 +        assertEquals(4000, mDisplayDeviceConfig.getAutoBrightnessDarkeningLightDebounce());
 +        assertEquals(3000, mDisplayDeviceConfig.getAutoBrightnessBrighteningLightDebounceIdle());
 +        assertEquals(4000, mDisplayDeviceConfig.getAutoBrightnessDarkeningLightDebounceIdle());
      }
+ 
+     @Test

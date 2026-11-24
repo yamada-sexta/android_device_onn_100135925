@@ -502,7 +502,6 @@ static kal_uint16 set_gain(kal_uint16 gain)
 	}
 	
 	write_cmos_sensor(0x3e0e,0x0b);
-	write_cmos_sensor(0x3812,0x00);
 	write_cmos_sensor(0x3e06, dgain_g_coser & 0xff);
 	write_cmos_sensor(0x3e07, dgain_g_fine  & 0xff);
 	write_cmos_sensor(0x3e66, dgain_r_coser & 0xff);
@@ -511,7 +510,6 @@ static kal_uint16 set_gain(kal_uint16 gain)
 	write_cmos_sensor(0x3e69, dgain_b_fine  & 0xff);
 	write_cmos_sensor(0x3e6a, dgain_g_coser & 0xff);
 	write_cmos_sensor(0x3e6b, dgain_g_fine  & 0xff);
-	write_cmos_sensor(0x3812,0x30);
 	CAM_DBG(PFX,"herman test 1 SC520CS_AGC_Param[gain_index][1] = 0x%x, d_gain = 0x%x, gain = 0x%x, reg_gain = %d\n",
 			 SC520CS_AGC_Param[gain_index][1], d_gain, gain, reg_gain);
 
@@ -710,9 +708,13 @@ static void sensor_init(void)
 	write_cmos_sensor8(0x0103,0x01);
 	write_cmos_sensor8(0x36e9,0x80);
 	write_cmos_sensor8(0x37f9,0x80);
-	write_cmos_sensor8(0x36e9,0x23);
+	write_cmos_sensor8(0x36ea,0x17);
+	write_cmos_sensor8(0x36eb,0x0c);
+	write_cmos_sensor8(0x36ec,0x4a);
+	write_cmos_sensor8(0x36ed,0x08);
+	write_cmos_sensor8(0x36e9,0x01);
 	write_cmos_sensor8(0x37f9,0x23);
-	write_cmos_sensor8(0x301f,0x43);
+	write_cmos_sensor8(0x301f,0x55);
 	write_cmos_sensor8(0x3205,0x27);
 	write_cmos_sensor8(0x3209,0x20);
 	write_cmos_sensor8(0x3211,0x04);
@@ -803,6 +805,15 @@ static void sensor_init(void)
 	write_cmos_sensor8(0x450d,0x19);
 	write_cmos_sensor8(0x451d,0x28);
 	write_cmos_sensor8(0x4526,0x05);
+	write_cmos_sensor8(0x4819,0x0d);
+	write_cmos_sensor8(0x481b,0x07);
+	write_cmos_sensor8(0x481d,0x1c);
+	write_cmos_sensor8(0x481f,0x06);
+	write_cmos_sensor8(0x4821,0x0c);
+	write_cmos_sensor8(0x4823,0x07);
+	write_cmos_sensor8(0x4825,0x06);
+	write_cmos_sensor8(0x4827,0x06);
+	write_cmos_sensor8(0x4829,0x0b);
 	write_cmos_sensor8(0x5000,0x0e);
 	write_cmos_sensor8(0x5007,0x00);
 	write_cmos_sensor8(0x550e,0x00);
@@ -832,6 +843,7 @@ static void sensor_init(void)
 	write_cmos_sensor8(0x5aeb,0x3f);
 	write_cmos_sensor8(0x5aec,0x34);
 	write_cmos_sensor8(0x5aed,0x2c);
+	write_cmos_sensor8(0x5aed,0x66);
 #endif
 }
 /*  hs04 code for DEVAL6398A-462 by liluling at 2022/09/14 end */
