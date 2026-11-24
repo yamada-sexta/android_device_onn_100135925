@@ -1,0 +1,66 @@
+diff --git a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+index 73d906d..891e1f8 100644
+--- a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
++++ b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+@@ -701,6 +701,19 @@ binder::Status CameraDeviceClient::submitRequestList(
+                 __FUNCTION__, mCameraIdStr.c_str(), submitInfo->mRequestId,
+                 loopCounter, requests.size());
+ 
++        static const bool kOnnDisableRearEis = []() {
++            char dev[PROPERTY_VALUE_MAX] = {};
++            property_get("ro.product.vendor.device", dev, "");
++            return std::string(dev) == "100135925";
++        }();
++        if (kOnnDisableRearEis && mCameraIdStr == "0" &&
++                physicalSettingsList.begin()->metadata.exists(
++                        ANDROID_CONTROL_VIDEO_STABILIZATION_MODE)) {
++            uint8_t offMode = ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
++            physicalSettingsList.begin()->metadata.update(
++                    ANDROID_CONTROL_VIDEO_STABILIZATION_MODE, &offMode, 1);
++        }
++
+         metadataRequestList.push_back(physicalSettingsList);
+         surfaceMapList.push_back(surfaceMap);
+ 
+@@ -894,7 +907,19 @@ binder::Status CameraDeviceClient::endConfigureLocked(int operatingMode,
+         return res;
+     }
+ 
+-    status_t err = mDevice->configureStreams(sessionParams, operatingMode);
++    static const bool kOnnDisableRearEis = []() {
++        char dev[PROPERTY_VALUE_MAX] = {};
++        property_get("ro.product.vendor.device", dev, "");
++        return std::string(dev) == "100135925";
++    }();
++    hardware::camera2::impl::CameraMetadataNative effectiveSessionParams(sessionParams);
++    if (kOnnDisableRearEis && mCameraIdStr == "0" &&
++            effectiveSessionParams.exists(ANDROID_CONTROL_VIDEO_STABILIZATION_MODE)) {
++        uint8_t offMode = ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
++        effectiveSessionParams.update(ANDROID_CONTROL_VIDEO_STABILIZATION_MODE, &offMode, 1);
++    }
++
++    status_t err = mDevice->configureStreams(effectiveSessionParams, operatingMode);
+     if (err == BAD_VALUE) {
+         std::string msg = fmt::sprintf("Camera %s: Unsupported set of inputs/outputs provided",
+                 mCameraIdStr.c_str());
+diff --git a/services/camera/libcameraservice/common/CameraProviderManager.cpp b/services/camera/libcameraservice/common/CameraProviderManager.cpp
+index cfa8e6d..c2a1f74 100644
+--- a/services/camera/libcameraservice/common/CameraProviderManager.cpp
++++ b/services/camera/libcameraservice/common/CameraProviderManager.cpp
+@@ -3294,6 +3294,16 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::getCameraCharacterist
+         }
+     }
+ 
++    static const bool kOnnDisableRearEis = []() {
++        char dev[PROPERTY_VALUE_MAX] = {};
++        property_get("ro.product.vendor.device", dev, "");
++        return std::string(dev) == "100135925";
++    }();
++    if (kOnnDisableRearEis && mId == "0") {
++        uint8_t offMode = ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
++        characteristics->update(ANDROID_CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES, &offMode, 1);
++    }
++
+     return OK;
+ }
+ 
