@@ -1,0 +1,12 @@
+config TOUCHSCREEN_JADARD_CHIPSET
+	bool "Jadard touchscreen chipset support"
+	default n
+	help
+	  Say Y here to enable Jadard touchscreen driver support.
+
+config TOUCHSCREEN_JADARD_IC_JD9366T
+	bool "Jadard chipset of JD9366T"
+	depends on TOUCHSCREEN_JADARD_CHIPSET
+	default y
+	help
+	  This enables support for Jadard chipset of JD9366T.

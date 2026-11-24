@@ -1,20 +1,23 @@
 diff --git a/bpf/headers/include/bpf/KernelUtils.h b/bpf/headers/include/bpf/KernelUtils.h
-index 1ee34f0..f78e677 100644
+index 1ee34f0..7e253a1 100644
 --- a/bpf/headers/include/bpf/KernelUtils.h
 +++ b/bpf/headers/include/bpf/KernelUtils.h
-@@ -48,6 +48,28 @@ static inline unsigned __unused kernelVersion() {
+@@ -48,6 +48,31 @@ static inline unsigned __unused kernelVersion() {
      return kernelVer;
  }
  
-+// The onn port retains a specific 4.19 vendor stack on the 37.0 system.
++// The onn port retains a 4.19 vendor/kernel stack on the 37.0 system.
 +// Keep the real kernel version for all capability and object selection checks.
 +static inline bool useOnnStockKernelCompatibility(int apiLevelFull) {
 +#if defined(ONN_A17_STOCK_BPF) && defined(__ANDROID_APEX__)
-+    if ((apiLevelFull & ~1) != 3700 || kernelVersion() != KVER(4, 19, 191)) return false;
++    if ((apiLevelFull & ~1) != 3700 ||
++        kernelVersion() < KVER(4, 19, 191) || kernelVersion() >= KVER(4, 20, 0)) {
++        return false;
++    }
 +
 +    struct utsname info;
 +    if (uname(&info) || strcmp(info.machine, "aarch64") ||
-+        strcmp(info.release, "4.19.191-gc03d58ae21f3")) {
++        strncmp(info.release, "4.19.", 5)) {
 +        return false;
 +    }
 +

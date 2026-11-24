@@ -1,0 +1,620 @@
+diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
+index a7ac0e0a3..92c0d2956 100644
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -1368,4 +1368,6 @@ config TOUCHSCREEN_MTK_TOUCH
+ 
+ 	  To compile this dirver for used touch IC.
+ 
++source "drivers/input/touchscreen/jadard/Kconfig"
++
+ endif
+diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
+index 47bfe260c..8b3e620b3 100644
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -133,3 +133,5 @@ obj-$(CONFIG_TOUCHSCREEN_MTK_FOCALTECH_FHD)	+= focaltech_fhd_touch/
+ obj-$(CONFIG_TOUCHSCREEN_MTK_SYNAPTICS_I2C_RMI4)	+=  synaptics_i2c_rmi4/
+ TOUCH_LISTS := $(subst ",,$(CONFIG_TOUCHSCREEN_MTK_TOUCH))
+ obj-y += $(foreach TOUCH,$(TOUCH_LISTS),$(TOUCH)/)
++
++obj-$(CONFIG_TOUCHSCREEN_JADARD_CHIPSET) += jadard/
+diff --git a/drivers/misc/mediatek/flashlight/Kconfig b/drivers/misc/mediatek/flashlight/Kconfig
+index 21dcb532d..744e194d3 100644
+--- a/drivers/misc/mediatek/flashlight/Kconfig
++++ b/drivers/misc/mediatek/flashlight/Kconfig
+@@ -213,3 +213,9 @@ config MTK_FLASHLIGHT_OCP81375
+ 	  Select this only if your board has this IC.
+ 
+ 	  Say M here if you want to compile this driver as a module.
++
++config MTK_FLASHLIGHT_AW3641
++	bool "Awinic AW3641E GPIO flashlight"
++	default n
++	help
++	  Say Y to enable AW3641E GPIO flashlight driver.
+diff --git a/drivers/misc/mediatek/flashlight/Makefile b/drivers/misc/mediatek/flashlight/Makefile
+index 93f086657..66ca0426e 100644
+--- a/drivers/misc/mediatek/flashlight/Makefile
++++ b/drivers/misc/mediatek/flashlight/Makefile
+@@ -43,3 +43,5 @@ subdir-ccflags-y += \
+ 	-I$(MTK_CUSTOM_PATH)/pmic \
+ 	-I$(MTK_CUSTOM_PATH)/power_throttling
+ 
++
++obj-$(CONFIG_MTK_FLASHLIGHT_AW3641) += flashlights-aw3641.o
+diff --git a/drivers/misc/mediatek/flashlight/flashlight-dt.h b/drivers/misc/mediatek/flashlight/flashlight-dt.h
+index 3e6f0f556..40603e40b 100644
+--- a/drivers/misc/mediatek/flashlight/flashlight-dt.h
++++ b/drivers/misc/mediatek/flashlight/flashlight-dt.h
+@@ -26,4 +26,5 @@
+ 
+ #define AW3644_DTNAME_I2C "mediatek,strobe_main"
+ #define AW3644_DTNAME     "mediatek,flashlights_aw3644"
++#define AW3641_DTNAME "mediatek,flashlights_aw3641"
+ #endif /* _FLASHLIGHT_DT_H */
+diff --git a/drivers/misc/mediatek/imgsensor/inc/kd_imgsensor.h b/drivers/misc/mediatek/imgsensor/inc/kd_imgsensor.h
+index 21a05516e..7cbd1a40b 100644
+--- a/drivers/misc/mediatek/imgsensor/inc/kd_imgsensor.h
++++ b/drivers/misc/mediatek/imgsensor/inc/kd_imgsensor.h
+@@ -696,4 +696,12 @@ void KD_IMGSENSOR_PROFILE_I2C(char *tag, int trans_num);
+ 
+ #define mDELAY(ms)     mdelay(ms)
+ #define uDELAY(us)       udelay(us)
++
++#define SC520CS_SENSOR_ID                       0xee4b
++#define SC202CS_SENSOR_ID                       0xeb52
++#define SC202CS_SUB_SENSOR_ID                   0xeb53
++#define SENSOR_DRVNAME_SC520CS_MIPI_RAW         "sc520cs_mipi_raw"
++#define SENSOR_DRVNAME_SC202CS_MIPI_RAW         "sc202cs_mipi_raw"
++#define SENSOR_DRVNAME_SC202CS_MIPI_SUB_RAW     "sc202cs_mipi_sub_raw"
++
+ #endif              /* _KD_IMGSENSOR_H */
+diff --git a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c
+index 3c65c95f2..a28f4d611 100644
+--- a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c
++++ b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c
+@@ -15,6 +15,16 @@
+  *     mediatek\custom\common\hal\imgsensor\src\sensorlist.cpp
+  */
+ struct IMGSENSOR_INIT_FUNC_LIST kdSensorList[MAX_NUM_OF_SUPPORT_SENSOR] = {
++#if defined(SC520CS_MIPI_RAW)
++	{SC520CS_SENSOR_ID, SENSOR_DRVNAME_SC520CS_MIPI_RAW, SC520CS_MIPI_RAW_SensorInit},
++#endif
++#if defined(SC202CS_MIPI_RAW)
++	{SC202CS_SENSOR_ID, SENSOR_DRVNAME_SC202CS_MIPI_RAW, SC202CS_MIPI_RAW_SensorInit},
++#endif
++#if defined(SC202CS_MIPI_SUB_RAW)
++	{SC202CS_SUB_SENSOR_ID, SENSOR_DRVNAME_SC202CS_MIPI_SUB_RAW, SC202CS_MIPI_SUB_RAW_SensorInit},
++#endif
++
+ #ifdef CONFIG_TARGET_PRODUCT_LANCELOT
+ // main
+ #if defined(OV13B10_OFILM_MIPI_RAW)
+diff --git a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.h b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.h
+index 500922bf1..521044639 100644
+--- a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.h
++++ b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.h
+@@ -205,5 +205,10 @@ UINT32 T8EV5_YUV_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
+ 
+ extern struct IMGSENSOR_INIT_FUNC_LIST kdSensorList[];
+ 
++
++UINT32 SC520CS_MIPI_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
++UINT32 SC202CS_MIPI_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
++UINT32 SC202CS_MIPI_SUB_RAW_SensorInit(struct SENSOR_FUNCTION_STRUCT **pfFunc);
++
+ #endif
+ 
+diff --git a/drivers/misc/mediatek/imgsensor/src/mt6768/camera_hw/imgsensor_cfg_table.c b/drivers/misc/mediatek/imgsensor/src/mt6768/camera_hw/imgsensor_cfg_table.c
+index 8b7607645..7773a42f5 100644
+--- a/drivers/misc/mediatek/imgsensor/src/mt6768/camera_hw/imgsensor_cfg_table.c
++++ b/drivers/misc/mediatek/imgsensor/src/mt6768/camera_hw/imgsensor_cfg_table.c
+@@ -34,11 +34,7 @@ struct IMGSENSOR_HW_CFG imgsensor_custom_config[] = {
+ 			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_AVDD},
+ #endif
+ 			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_DOVDD},
+-#ifdef G88_PROJECT
+ 			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_DVDD},
+-#else
+-			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_DVDD},
+-#endif
+ 			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_PDN},
+ 			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_RST},
+ 			{IMGSENSOR_HW_ID_NONE, IMGSENSOR_HW_PIN_NONE},
+@@ -55,11 +51,7 @@ struct IMGSENSOR_HW_CFG imgsensor_custom_config[] = {
+ 			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_AVDD},
+ #endif
+ 			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_DOVDD},
+-#ifdef G88_PROJECT
+ 			{IMGSENSOR_HW_ID_REGULATOR, IMGSENSOR_HW_PIN_DVDD},
+-#else
+-			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_DVDD},
+-#endif
+ 			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_PDN},
+ 			{IMGSENSOR_HW_ID_GPIO, IMGSENSOR_HW_PIN_RST},
+ #ifdef MIPI_SWITCH
+@@ -165,6 +157,45 @@ struct IMGSENSOR_HW_POWER_SEQ platform_power_sequence[] = {
+ 
+ /* Legacy design */
+ struct IMGSENSOR_HW_POWER_SEQ sensor_power_sequence[] = {
++#if defined(SC520CS_MIPI_RAW)
++	{
++		SENSOR_DRVNAME_SC520CS_MIPI_RAW,
++		{
++			{SensorMCLK, Vol_High, 0},
++			{RST, Vol_Low, 3},
++			{DOVDD, Vol_1800, 1},
++			{DVDD, Vol_1200, 1},
++			{AVDD, Vol_2800, 1},
++			{PDN, Vol_High, 1},
++			{RST, Vol_High, 4},
++		},
++	},
++#endif
++#if defined(SC202CS_MIPI_RAW)
++	{
++		SENSOR_DRVNAME_SC202CS_MIPI_RAW,
++		{
++			{RST, Vol_Low, 0},
++			{DOVDD, Vol_1800, 1},
++			{AVDD, Vol_2800, 1},
++			{RST, Vol_High, 2},
++			{SensorMCLK, Vol_High, 6},
++		},
++	},
++#endif
++#if defined(SC202CS_MIPI_SUB_RAW)
++	{
++		SENSOR_DRVNAME_SC202CS_MIPI_SUB_RAW,
++		{
++			{RST, Vol_Low, 0},
++			{DOVDD, Vol_1800, 1},
++			{AVDD, Vol_2800, 1},
++			{RST, Vol_High, 2},
++			{SensorMCLK, Vol_High, 6},
++		},
++	},
++#endif
++
+ #if defined(GC08A3_MIPI_RAW)
+ 	{
+ 		SENSOR_DRVNAME_GC08A3_MIPI_RAW,
+diff --git a/drivers/misc/mediatek/lcm/mt65xx_lcm_list.c b/drivers/misc/mediatek/lcm/mt65xx_lcm_list.c
+index 4b497f4a2..fd6822f40 100644
+--- a/drivers/misc/mediatek/lcm/mt65xx_lcm_list.c
++++ b/drivers/misc/mediatek/lcm/mt65xx_lcm_list.c
+@@ -21,6 +21,15 @@ enum LCM_DSI_MODE_CON lcm_dsi_mode;
+ #define LCD_HW_ID_STATUS_ERROR  0x03
+ 
+ struct LCM_DRIVER *lcm_driver_list[] = {
++#if defined(ILI9881T_HD_DSI_VDO_ILITEK_BOE_T402AA)
++	&ili9881t_hd_dsi_vdo_ilitek_boe_t402aa_lcm_drv,
++#endif
++#if defined(JD9366TC_HD_DSI_VDO_JADARD_INNOLUX_T402AA)
++	&jd9366tc_hd_dsi_vdo_jadard_innolux_t402aa_lcm_drv,
++#endif
++#if defined(JD9366TC_HD_DSI_VDO_JT_INT_T402AA)
++	&jd9366tc_hd_dsi_vdo_jt_int_t402aa_lcm_drv,
++#endif
+ #if defined(FT8719_FHDP_DSI_VDO_HUAXING_J19)
+ 	&ft8719_fhdp_dsi_vdo_huaxing_j19_lcm_drv,
+ #endif
+diff --git a/drivers/misc/mediatek/lcm/mt65xx_lcm_list.h b/drivers/misc/mediatek/lcm/mt65xx_lcm_list.h
+index c3f40c481..5ae9179b3 100644
+--- a/drivers/misc/mediatek/lcm/mt65xx_lcm_list.h
++++ b/drivers/misc/mediatek/lcm/mt65xx_lcm_list.h
+@@ -350,6 +350,9 @@ extern struct LCM_DRIVER nt36672c_fhdp_dsi_vdo_auo_cphy_90hz_jdi_lcm_drv;
+ 
+ extern struct LCM_DRIVER nt36672D_fhdp_dsi_vdo_dijing_j19_lcm_drv;
+ extern struct LCM_DRIVER nt36672D_fhdp_dsi_vdo_tianma_lcm_drv;
++extern struct LCM_DRIVER ili9881t_hd_dsi_vdo_ilitek_boe_t402aa_lcm_drv;
++extern struct LCM_DRIVER jd9366tc_hd_dsi_vdo_jadard_innolux_t402aa_lcm_drv;
++extern struct LCM_DRIVER jd9366tc_hd_dsi_vdo_jt_int_t402aa_lcm_drv;
+ 
+ #ifdef BUILD_LK
+ extern void mdelay(unsigned long msec);
+diff --git a/drivers/misc/mediatek/leds/mt6768/mtk_leds.c b/drivers/misc/mediatek/leds/mt6768/mtk_leds.c
+index 36cce95b0..574763188 100644
+--- a/drivers/misc/mediatek/leds/mt6768/mtk_leds.c
++++ b/drivers/misc/mediatek/leds/mt6768/mtk_leds.c
+@@ -164,8 +164,10 @@ struct cust_mt65xx_led *get_cust_led_dtsi(void)
+ 	extern char *saved_command_line;
+ 	int bkl_id = 0;
+ 	char *bkl_ptr = (char *)strnstr(saved_command_line, ":bklic=", strlen(saved_command_line));
+-	bkl_ptr += strlen(":bklic=");
+-	bkl_id = simple_strtol(bkl_ptr, NULL, 10);
++	if (bkl_ptr) {
++		bkl_ptr += strlen(":bklic=");
++		bkl_id = simple_strtol(bkl_ptr, NULL, 10);
++	}
+ 
+ 	if (pled_dtsi)
+ 		goto out;
+@@ -899,17 +901,11 @@ void mt_mt65xx_led_set(struct led_classdev *led_cdev, enum led_brightness level)
+ 
+ 	backlight_debug_log(led_data->level, level);
+ 	disp_pq_notify_backlight_changed((((1 << MT_LED_INTERNAL_LEVEL_BIT_CNT)
+-					    - 1) * level + 127) / 2047);
++					    - 1) * level + 127) / 255);
+ #ifdef CONFIG_MTK_AAL_SUPPORT
+-#ifdef FACTORY_VERSION_ENABLE
+ 	disp_aal_notify_backlight_changed((((1 <<
+ 					MT_LED_INTERNAL_LEVEL_BIT_CNT)
+ 					    - 1) * level + 127) / 255);
+-#else
+-	disp_aal_notify_backlight_changed((((1 <<
+-					MT_LED_INTERNAL_LEVEL_BIT_CNT)
+-					    - 1) * level + 127) / 2047);
+-#endif
+ #else
+ 	if (led_data->cust.mode == MT65XX_LED_MODE_CUST_BLS_PWM)
+ 		mt_mt65xx_led_set_cust(&led_data->cust,
+diff --git a/drivers/misc/mediatek/leds/mt6768/mtk_leds_sw.h b/drivers/misc/mediatek/leds/mt6768/mtk_leds_sw.h
+index 7f650dff2..d46243dc0 100644
+--- a/drivers/misc/mediatek/leds/mt6768/mtk_leds_sw.h
++++ b/drivers/misc/mediatek/leds/mt6768/mtk_leds_sw.h
+@@ -41,7 +41,7 @@ typedef int (*cust_set_brightness) (int level);
+ /* 10bit backlight level */
+ #define LED_INCREASE_LED_LEVEL_MTKPATCH
+ #ifdef LED_INCREASE_LED_LEVEL_MTKPATCH
+-#define MT_LED_INTERNAL_LEVEL_BIT_CNT 11
++#define MT_LED_INTERNAL_LEVEL_BIT_CNT 10
+ #endif
+ 
+ /******************************************************************************
+diff --git a/drivers/misc/mediatek/leds/mtk_leds_drv.c b/drivers/misc/mediatek/leds/mtk_leds_drv.c
+index 0ca060b68..f53a2376e 100644
+--- a/drivers/misc/mediatek/leds/mtk_leds_drv.c
++++ b/drivers/misc/mediatek/leds/mtk_leds_drv.c
+@@ -69,7 +69,7 @@ static int I2C_SET_FOR_BACKLIGHT  = 350;
+  * for DISP backlight High resolution
+  *****************************************************************************/
+ #ifdef LED_INCREASE_LED_LEVEL_MTKPATCH
+-#define LED_INTERNAL_LEVEL_BIT_CNT 11
++#define LED_INTERNAL_LEVEL_BIT_CNT 10
+ #endif
+ /* Fix dependency if CONFIG_MTK_LCM not ready */
+ void __weak disp_aal_notify_backlight_changed(int bl_1024) {};
+@@ -139,7 +139,7 @@ int setMaxbrightness(int max_level, int enable)
+ #else
+ 	pr_info("Set max brightness go through AAL\n");
+ 	disp_bls_set_max_backlight(((((1 << LED_INTERNAL_LEVEL_BIT_CNT) -
+-				      1) * max_level + 127) / 2047));
++				      1) * max_level + 127) / 255));
+ 	if (thermal_current_brightness >= max_level) {
+ 		disp_aal_notify_backlight_changed(max_level);
+ 	} else if ((thermal_current_brightness > 0) && (thermal_current_brightness < max_level)) {
+diff --git a/drivers/misc/mediatek/typec/tcpc/Kconfig b/drivers/misc/mediatek/typec/tcpc/Kconfig
+index 393baacea..9f848a4b4 100644
+--- a/drivers/misc/mediatek/typec/tcpc/Kconfig
++++ b/drivers/misc/mediatek/typec/tcpc/Kconfig
+@@ -120,3 +120,10 @@ config MTK_TYPEC_WATER_DETECT_BY_PCB
+ 	  need to be enabled.
+ 	  Say Yes to let PCB decides enabling water detection or not.
+ 	  If unsure, say N.
++
++config TCPC_AW35616
++	bool "Awinic AW35616 Type-C Port Controller"
++	depends on TCPC_CLASS
++	default n
++	help
++	  Say Y to enable Awinic AW35616 Type-C CC driver.
+diff --git a/drivers/misc/mediatek/typec/tcpc/Makefile b/drivers/misc/mediatek/typec/tcpc/Makefile
+index 6517c6d76..35274ec6c 100644
+--- a/drivers/misc/mediatek/typec/tcpc/Makefile
++++ b/drivers/misc/mediatek/typec/tcpc/Makefile
+@@ -24,3 +24,5 @@ $(CONFIG_MACH_MT6739) $(CONFIG_MACH_MT6833) $(CONFIG_MACH_MT6893) $(CONFIG_MACH_
+ $(CONFIG_MACH_MT6785) $(CONFIG_MACH_MT6853) $(CONFIG_MACH_MT6873)))
+ 	ccflags-y += -DADAPT_CHARGER_V1
+ endif
++
++obj-$(CONFIG_TCPC_AW35616) += tcpc_aw35616.o
+diff --git a/drivers/misc/mediatek/video/common/pwm10/ddp_pwm.c b/drivers/misc/mediatek/video/common/pwm10/ddp_pwm.c
+index 9bc7cef4a..1bd72f030 100644
+--- a/drivers/misc/mediatek/video/common/pwm10/ddp_pwm.c
++++ b/drivers/misc/mediatek/video/common/pwm10/ddp_pwm.c
+@@ -82,7 +82,7 @@ static atomic_t g_pwm_backlight[PWM_TOTAL_MODULE_NUM] = {
+ static atomic_t g_pwm_en[PWM_TOTAL_MODULE_NUM] = {
+ 	ATOMIC_INIT(-1), ATOMIC_INIT(-1) };
+ static atomic_t g_pwm_max_backlight[PWM_TOTAL_MODULE_NUM] = {
+-	ATOMIC_INIT(2047), ATOMIC_INIT(2047) };
++	ATOMIC_INIT(1023), ATOMIC_INIT(1023) };
+ static atomic_t g_pwm_is_power_on[PWM_TOTAL_MODULE_NUM] = {
+ 	ATOMIC_INIT(0), ATOMIC_INIT(0) };
+ static atomic_t g_pwm_value_before_power_off[PWM_TOTAL_MODULE_NUM] = {
+@@ -101,7 +101,7 @@ static atomic_t g_pwm_is_change_state[PWM_TOTAL_MODULE_NUM] = {
+ static atomic_t g_pwm_backlight[PWM_TOTAL_MODULE_NUM] = { ATOMIC_INIT(-1) };
+ static atomic_t g_pwm_en[PWM_TOTAL_MODULE_NUM] = { ATOMIC_INIT(-1) };
+ static atomic_t g_pwm_max_backlight[PWM_TOTAL_MODULE_NUM] = {
+-	ATOMIC_INIT(2047) };
++	ATOMIC_INIT(1023) };
+ static atomic_t g_pwm_is_power_on[PWM_TOTAL_MODULE_NUM] = { ATOMIC_INIT(0) };
+ static atomic_t g_pwm_value_before_power_off[PWM_TOTAL_MODULE_NUM] = {
+ 	ATOMIC_INIT(0) };
+@@ -311,7 +311,7 @@ static int disp_pwm_config_init(enum DISP_MODULE_ENUM module,
+ 	(0x3ff << 16));
+ 
+ 	/* 1024 levels */
+-	DISP_REG_MASK(cmdq, reg_base + DISP_PWM_CON_1_OFF, 2047, 0x7ff);
++	DISP_REG_MASK(cmdq, reg_base + DISP_PWM_CON_1_OFF, 1023, 0x3ff);
+ 	/* We don't init the backlight here until AAL/Android give */
+ #endif
+ 	return 0;
+diff --git a/drivers/misc/mediatek/video/mt6768/videox/disp_recovery.c b/drivers/misc/mediatek/video/mt6768/videox/disp_recovery.c
+index be78f1634..fac2ede5d 100644
+--- a/drivers/misc/mediatek/video/mt6768/videox/disp_recovery.c
++++ b/drivers/misc/mediatek/video/mt6768/videox/disp_recovery.c
+@@ -702,7 +702,9 @@ static int primary_display_check_recovery_worker_kthread(void *data)
+ 	return 0;
+ }
+ 
++#ifdef CONFIG_TOUCHSCREEN_NT36xxx_HOSTDL_SPI
+ extern int32_t nvt_update_firmware(char *firmware_name);
++#endif
+ 
+ /* ESD RECOVERY */
+ int primary_display_esd_recovery(void)
+@@ -821,6 +823,7 @@ int primary_display_esd_recovery(void)
+ 		bdg_tx_start(DISP_BDG_DSI0, NULL);
+ 	}
+ 
++#ifdef CONFIG_TOUCHSCREEN_NT36xxx_HOSTDL_SPI
+ 	if (!(strcmp((primary_get_lcm()->drv->name), "nt36672A_fhdp_dsi_vdo_tianma_lcm_drv")))
+ 		nvt_update_firmware("novatek_ts_fw.bin");
+ 	else if (!(strcmp((primary_get_lcm()->drv->name), "nt36672A_fhdp_dsi_vdo_tianma_lcm_drv_G6")))
+@@ -833,6 +836,7 @@ int primary_display_esd_recovery(void)
+ 		nvt_update_firmware("nvt_dj_72d_fw.bin");
+ 	else if (!(strcmp((primary_get_lcm()->drv->name), "nt36672D_fhdp_dsi_vdo_tianma_lcm_drv")))
+ 		nvt_update_firmware("novatek_ts_72d_fw.bin");
++#endif
+ 
+ 	DISPDBG("[ESD]start dpmgr path[begin]\n");
+ 	if (disp_partial_is_support()) {
+diff --git a/drivers/misc/mediatek/video/mt6768/videox/mtkfb.c b/drivers/misc/mediatek/video/mt6768/videox/mtkfb.c
+index 6f10a7c11..a020229e7 100644
+--- a/drivers/misc/mediatek/video/mt6768/videox/mtkfb.c
++++ b/drivers/misc/mediatek/video/mt6768/videox/mtkfb.c
+@@ -379,8 +379,10 @@ static ssize_t mtkfb_set_hbm(struct device *dev, struct device_attribute *attr,
+ 	extern char *saved_command_line;
+ 	int bkl_id = 0;
+ 	char *bkl_ptr = (char *)strnstr(saved_command_line, ":bklic=", strlen(saved_command_line));
+-	bkl_ptr += strlen(":bklic=");
+-	bkl_id = simple_strtol(bkl_ptr, NULL, 10);
++	if (bkl_ptr) {
++		bkl_ptr += strlen(":bklic=");
++		bkl_id = simple_strtol(bkl_ptr, NULL, 10);
++	}
+ 
+ 	sscanf(buf, "%d", &hbm_mode);
+ 
+diff --git a/drivers/power/supply/mediatek/charger/Kconfig b/drivers/power/supply/mediatek/charger/Kconfig
+index b93b0d193..f530a0d81 100644
+--- a/drivers/power/supply/mediatek/charger/Kconfig
++++ b/drivers/power/supply/mediatek/charger/Kconfig
+@@ -250,3 +250,9 @@ config CHARGER_MM8013
+ 	  Say Y to enable
+ 	  mm8013 driver.
+ 	  Set to Yes if MM8013 is used.
++
++config CHARGER_UPM6910D
++	bool "Unisemipower UPM6910D switching charger"
++	default n
++	help
++	  Say Y to enable UPM6910D charger driver.
+diff --git a/drivers/power/supply/mediatek/charger/Makefile b/drivers/power/supply/mediatek/charger/Makefile
+index 0cbe14c48..8c82d503f 100644
+--- a/drivers/power/supply/mediatek/charger/Makefile
++++ b/drivers/power/supply/mediatek/charger/Makefile
+@@ -50,3 +50,5 @@ obj-$(CONFIG_CHARGER_MT6362) += mt6362-chg.o
+ obj-$(CONFIG_MTK_CHARGER_BQ25890) += bq2589x_charger.o
+ obj-$(CONFIG_CHARGER_SGM41511) += sgm4151x.o
+ obj-$(CONFIG_CHARGER_MM8013) += mm8013.o
++
++obj-$(CONFIG_CHARGER_UPM6910D) += upm6910.o
+diff --git a/drivers/power/supply/mediatek/charger/mtk_charger.c b/drivers/power/supply/mediatek/charger/mtk_charger.c
+index 33bf09093..5432f392f 100644
+--- a/drivers/power/supply/mediatek/charger/mtk_charger.c
++++ b/drivers/power/supply/mediatek/charger/mtk_charger.c
+@@ -927,7 +927,11 @@ void charger_manager_set_prop_system_temp_level(int temp_level)
+ 
+ 	if (pinfo == NULL)
+ 		return ;
++#ifdef CONFIG_HQ_SYSFS_SUPPORT
+ 	pcba_to_thermal = get_huaqin_pcba_config();
++#else
++	pcba_to_thermal = 0;
++#endif
+ #if defined(TARGET_PRODUCT_LANCELOT) || defined(TARGET_PRODUCT_SHIVA)
+ 	if (pcba_to_thermal == PCBA_J19_MP_CN)
+ 		is_cn = true;
+diff --git a/include/linux/leds.h b/include/linux/leds.h
+index a97e12818..435c5b933 100644
+--- a/include/linux/leds.h
++++ b/include/linux/leds.h
+@@ -27,21 +27,12 @@ struct device;
+  * LED Core
+  */
+ 
+-#ifdef FACTORY_VERSION_ENABLE
+-	enum led_brightness {
++enum led_brightness {
+ 	LED_OFF		= 0,
+ 	LED_ON		= 1,
+ 	LED_HALF	= 127,
+ 	LED_FULL	= 255,
+ };
+-#else
+-	enum led_brightness {
+-	LED_OFF		= 0,
+-	LED_ON		= 1,
+-	LED_HALF	= 1023,
+-	LED_FULL	= 2047,
+-};
+-#endif
+ 
+ struct led_classdev {
+ 	const char		*name;
+diff --git a/scripts/extract-cert.c b/scripts/extract-cert.c
+index 68f73787d..38cec332a 100644
+--- a/scripts/extract-cert.c
++++ b/scripts/extract-cert.c
+@@ -21,7 +21,9 @@
+ #include <openssl/bio.h>
+ #include <openssl/pem.h>
+ #include <openssl/err.h>
++#if !defined(OPENSSL_IS_BORINGSSL) && !defined(OPENSSL_NO_ENGINE)
+ #include <openssl/engine.h>
++#endif
+ 
+ /*
+  * OpenSSL 3.0 deprecates the OpenSSL's ENGINE API.
+@@ -121,7 +123,7 @@ int main(int argc, char **argv)
+ 		fclose(f);
+ 		exit(0);
+ 	} else if (!strncmp(cert_src, "pkcs11:", 7)) {
+-#ifdef OPENSSL_IS_BORINGSSL
++#if defined(OPENSSL_IS_BORINGSSL) || defined(OPENSSL_NO_ENGINE)
+ 		ERR(1, "BoringSSL does not support extracting from PKCS#11");
+ 		exit(1);
+ #else
+diff --git a/scripts/mkcompile_h b/scripts/mkcompile_h
+index 6291a77cb..4ef682bec 100755
+--- a/scripts/mkcompile_h
++++ b/scripts/mkcompile_h
+@@ -73,7 +73,7 @@ UTS_TRUNCATE="cut -b -$UTS_LEN"
+   echo \#define LINUX_COMPILE_BY \"`echo $LINUX_COMPILE_BY | $UTS_TRUNCATE`\"
+   echo \#define LINUX_COMPILE_HOST \"`echo $LINUX_COMPILE_HOST | $UTS_TRUNCATE`\"
+ 
+-  CC_VERSION=$($CC -v 2>&1 | grep ' version ' | sed 's/[[:space:]]*$//')
++  CC_VERSION=$($CC -v 2>&1 | grep ' version ' | head -n1 | sed 's/[[:space:]]*$//')
+   LD_VERSION=$($LD -v | head -n1 | sed 's/(compatible with [^)]*)//' \
+ 		      | sed 's/[[:space:]]*$//')
+   printf '#define LINUX_COMPILER "%s"\n' "$CC_VERSION, $LD_VERSION"
+diff --git a/sound/soc/mediatek/mt6768/mt6768-afe-common.h b/sound/soc/mediatek/mt6768/mt6768-afe-common.h
+index 622bb9b2e..cafd83c8e 100644
+--- a/sound/soc/mediatek/mt6768/mt6768-afe-common.h
++++ b/sound/soc/mediatek/mt6768/mt6768-afe-common.h
+@@ -49,6 +49,7 @@ enum {
+ 	MT6768_DAI_HOSTLESS_UL4,
+ 	MT6768_DAI_HOSTLESS_DSP_DL,
+ 	MT6768_DAI_NUM,
++	MT6768_DAI_EXTAMP = MT6768_DAI_NUM,
+ };
+ 
+ #define MT6768_RECORD_MEMIF MT6768_MEMIF_VUL12
+@@ -183,6 +184,7 @@ int mt6768_dai_hostless_register(struct mtk_base_afe *afe);
+ int mt6768_add_misc_control(struct snd_soc_component *platform);
+ 
+ int mt6768_set_local_afe(struct mtk_base_afe *afe);
++struct mtk_base_afe *mt6768_get_local_afe(void);
+ 
+ unsigned int mt6768_general_rate_transform(struct device *dev,
+ 					   unsigned int rate);
+diff --git a/sound/soc/mediatek/mt6768/mt6768-afe-control.c b/sound/soc/mediatek/mt6768/mt6768-afe-control.c
+index ab757c130..7a63f3616 100644
+--- a/sound/soc/mediatek/mt6768/mt6768-afe-control.c
++++ b/sound/soc/mediatek/mt6768/mt6768-afe-control.c
+@@ -24,6 +24,11 @@ int mt6768_set_local_afe(struct mtk_base_afe *afe)
+ 	return 0;
+ }
+ 
++struct mtk_base_afe *mt6768_get_local_afe(void)
++{
++	return local_afe;
++}
++
+ enum {
+ 	MTK_AFE_RATE_8K = 0,
+ 	MTK_AFE_RATE_11K = 1,
+diff --git a/sound/soc/mediatek/mt6768/mt6768-afe-gpio.c b/sound/soc/mediatek/mt6768/mt6768-afe-gpio.c
+index 5c3236005..5204e3bbb 100644
+--- a/sound/soc/mediatek/mt6768/mt6768-afe-gpio.c
++++ b/sound/soc/mediatek/mt6768/mt6768-afe-gpio.c
+@@ -30,6 +30,10 @@ enum mt6768_afe_gpio {
+ 	MT6768_AFE_GPIO_VOW_DAT_ON,
+ 	MT6768_AFE_GPIO_VOW_CLK_OFF,
+ 	MT6768_AFE_GPIO_VOW_CLK_ON,
++	MT6768_AFE_GPIO_EXTAMP_ON,
++	MT6768_AFE_GPIO_EXTAMP_OFF,
++	MT6768_AFE_GPIO_EXTAMP02_ON,
++	MT6768_AFE_GPIO_EXTAMP02_OFF,
+ 	MT6768_AFE_GPIO_GPIO_NUM
+ };
+ 
+@@ -56,6 +60,10 @@ static struct audio_gpio_attr aud_gpios[MT6768_AFE_GPIO_GPIO_NUM] = {
+ 	[MT6768_AFE_GPIO_VOW_DAT_ON] = {"vow_dat_miso_on", false, NULL},
+ 	[MT6768_AFE_GPIO_VOW_CLK_OFF] = {"vow_clk_miso_off", false, NULL},
+ 	[MT6768_AFE_GPIO_VOW_CLK_ON] = {"vow_clk_miso_on", false, NULL},
++	[MT6768_AFE_GPIO_EXTAMP_ON] = {"extamp-pullhigh", false, NULL},
++	[MT6768_AFE_GPIO_EXTAMP_OFF] = {"extamp-pulllow", false, NULL},
++	[MT6768_AFE_GPIO_EXTAMP02_ON] = {"extamp-pullhigh02", false, NULL},
++	[MT6768_AFE_GPIO_EXTAMP02_OFF] = {"extamp-pulllow02", false, NULL},
+ };
+ 
+ static DEFINE_MUTEX(gpio_request_mutex);
+@@ -189,6 +197,15 @@ int mt6768_afe_gpio_request(struct mtk_base_afe *afe, bool enable,
+ 					       MT6768_AFE_GPIO_VOW_DAT_OFF);
+ 		}
+ 		break;
++	case MT6768_DAI_EXTAMP:
++		if (enable) {
++			mt6768_afe_gpio_select(afe, MT6768_AFE_GPIO_EXTAMP_ON);
++			mt6768_afe_gpio_select(afe, MT6768_AFE_GPIO_EXTAMP02_ON);
++		} else {
++			mt6768_afe_gpio_select(afe, MT6768_AFE_GPIO_EXTAMP_OFF);
++			mt6768_afe_gpio_select(afe, MT6768_AFE_GPIO_EXTAMP02_OFF);
++		}
++		break;
+ 	default:
+ 		mutex_unlock(&gpio_request_mutex);
+ 		dev_warn(afe->dev, "%s(), invalid dai %d\n", __func__, dai);
+diff --git a/sound/soc/mediatek/mt6768/mt6768-mt6358.c b/sound/soc/mediatek/mt6768/mt6768-mt6358.c
+index 02370c6ae..c269e34d0 100644
+--- a/sound/soc/mediatek/mt6768/mt6768-mt6358.c
++++ b/sound/soc/mediatek/mt6768/mt6768-mt6358.c
+@@ -6,6 +6,7 @@
+ // Copyright (C) 2021 XiaoMi, Inc.
+ // Author: Michael Hsiao <michael.hsiao@mediatek.com>
+ 
++#include <linux/delay.h>
+ #include <linux/module.h>
+ #include <linux/pm_runtime.h>
+ #include <sound/pcm_params.h>
+@@ -84,6 +85,7 @@ static int mt6768_mt6358_spk_amp_event(struct snd_soc_dapm_widget *w,
+ {
+ 	struct snd_soc_dapm_context *dapm = w->dapm;
+ 	struct snd_soc_card *card = dapm->card;
++	struct mtk_base_afe *afe = mt6768_get_local_afe();
+ 
+ 	dev_info(card->dev, "%s(), event %d\n", __func__, event);
+ 
+@@ -92,12 +94,28 @@ static int mt6768_mt6358_spk_amp_event(struct snd_soc_dapm_widget *w,
+ 		/* spk amp on control */
+ #ifdef CONFIG_SND_SOC_AW87519
+ 		aw87519_audio_kspk();
++#else
++		if (afe) {
++			mt6768_afe_gpio_request(afe, false, MT6768_DAI_EXTAMP, 0);
++			udelay(5);
++			mt6768_afe_gpio_request(afe, true, MT6768_DAI_EXTAMP, 0);
++			udelay(5);
++			mt6768_afe_gpio_request(afe, false, MT6768_DAI_EXTAMP, 0);
++			udelay(5);
++			mt6768_afe_gpio_request(afe, true, MT6768_DAI_EXTAMP, 0);
++			udelay(5000);
++		}
+ #endif
+ 		break;
+ 	case SND_SOC_DAPM_PRE_PMD:
+ 		/* spk amp off control */
+ #ifdef CONFIG_SND_SOC_AW87519
+ 		aw87519_audio_off();
++#else
++		if (afe) {
++			mt6768_afe_gpio_request(afe, false, MT6768_DAI_EXTAMP, 0);
++			udelay(500);
++		}
+ #endif
+ 		break;
+ 	default:

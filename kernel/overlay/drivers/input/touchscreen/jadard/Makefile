@@ -1,0 +1,9 @@
+ccflags-y += -DCONFIG_TOUCHSCREEN_JADARD_DEBUG=y
+ccflags-y += -DCONFIG_TOUCHSCREEN_JADARD_SORTING=y
+
+obj-$(CONFIG_TOUCHSCREEN_JADARD_IC_JD9366T) += jadard_touch.o
+jadard_touch-y += jadard_module.o
+jadard_touch-y += jadard_ic_JD9366T.o
+jadard_touch-y += jadard_common.o jadard_platform.o
+jadard_touch-y += jadard_debug.o
+jadard_touch-y += jadard_sorting.o

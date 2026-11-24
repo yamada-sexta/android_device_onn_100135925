@@ -1,0 +1,3 @@
+remote=https://github.com/LineageOS/android_kernel_xiaomi_mt6768.git
+branch=lineage-24.0
+commit=6fbdf4e6800ab732f8f132cd3eca05b26e357255
