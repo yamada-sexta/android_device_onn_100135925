@@ -60,7 +60,7 @@ static struct imgsensor_info_struct imgsensor_info = {
 		.grabwindow_height = 1944,
 		.mipi_data_lp2hs_settle_dc = 14,
 		.max_framerate = 300,
-		.mipi_pixel_rate = 180000000, //(912M*2/10)
+		.mipi_pixel_rate = 165600000, // stock t402aa (0x09dedb00)
 	},
 	.cap = {
 		.pclk = 90000000, .linelength = 1500, 
@@ -71,7 +71,7 @@ static struct imgsensor_info_struct imgsensor_info = {
 		.grabwindow_height = 1944, 
 		.mipi_data_lp2hs_settle_dc = 14, 
 		.max_framerate = 300,
-		.mipi_pixel_rate = 180000000, //(912M*2/10)
+		.mipi_pixel_rate = 165600000, // stock t402aa (0x09dedb00)
 	},
 	.cap1 = {
 		.pclk = 90000000, 
@@ -83,7 +83,7 @@ static struct imgsensor_info_struct imgsensor_info = {
 		.grabwindow_height = 1944, .
 		mipi_data_lp2hs_settle_dc = 14, 
 		.max_framerate = 300,
-		.mipi_pixel_rate = 180000000, //(912M*2/10)
+		.mipi_pixel_rate = 165600000, // stock t402aa (0x09dedb00)
 	},
 	.normal_video = {
 		.pclk = 90000000, 
@@ -95,7 +95,7 @@ static struct imgsensor_info_struct imgsensor_info = {
 		.grabwindow_height = 1944, 
 		.mipi_data_lp2hs_settle_dc = 14, 
 		.max_framerate = 300,
-		.mipi_pixel_rate = 180000000, //(912M*2/10)
+		.mipi_pixel_rate = 165600000, // stock t402aa (0x09dedb00)
 	},
 	.hs_video = {
 		.pclk = 90000000, 
@@ -107,7 +107,7 @@ static struct imgsensor_info_struct imgsensor_info = {
 		.grabwindow_height = 1944, 
 		.mipi_data_lp2hs_settle_dc = 14, 
 		.max_framerate = 300,
-		.mipi_pixel_rate = 180000000, //(912M*2/10)
+		.mipi_pixel_rate = 165600000, // stock t402aa (0x09dedb00)
 	},
 	.slim_video = {
 		.pclk = 90000000, 
@@ -119,7 +119,7 @@ static struct imgsensor_info_struct imgsensor_info = {
 		.grabwindow_height = 1944, 
 		.mipi_data_lp2hs_settle_dc = 14, 
 		.max_framerate = 300,
-		.mipi_pixel_rate = 180000000, //(912M*2/10)
+		.mipi_pixel_rate = 165600000, // stock t402aa (0x09dedb00)
 	},
 	/*  hs04 code for SR-AL6398A-01-12 by liluling at 2022/8/3 start */
 	.margin = 5, // sensor framelength & shutter margin
@@ -137,7 +137,7 @@ static struct imgsensor_info_struct imgsensor_info = {
 	.video_delay_frame = 3,
 	.hs_video_delay_frame = 3,
 	.slim_video_delay_frame = 3,
-	.isp_driving_current = ISP_DRIVING_6MA,
+	.isp_driving_current = ISP_DRIVING_4MA,
 	.sensor_interface_type = SENSOR_INTERFACE_TYPE_MIPI,
 	.mipi_sensor_type = MIPI_OPHY_NCSI2,
 	.mipi_settle_delay_mode = MIPI_SETTLEDELAY_MANUAL, // 0,MIPI_SETTLEDELAY_AUTO; 1,MIPI_SETTLEDELAY_MANUAL

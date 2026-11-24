@@ -71,18 +71,18 @@ index 21a05516e..7cbd1a40b 100644
 +
  #endif              /* _KD_IMGSENSOR_H */
 diff --git a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c
-index 3c65c95f2..a28f4d611 100644
+index 3c65c95f2..832890ed6 100644
 --- a/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c
 +++ b/drivers/misc/mediatek/imgsensor/src/common/v1/imgsensor_sensor_list.c
 @@ -15,6 +15,16 @@
   *     mediatek\custom\common\hal\imgsensor\src\sensorlist.cpp
   */
  struct IMGSENSOR_INIT_FUNC_LIST kdSensorList[MAX_NUM_OF_SUPPORT_SENSOR] = {
-+#if defined(SC520CS_MIPI_RAW)
-+	{SC520CS_SENSOR_ID, SENSOR_DRVNAME_SC520CS_MIPI_RAW, SC520CS_MIPI_RAW_SensorInit},
-+#endif
 +#if defined(SC202CS_MIPI_RAW)
 +	{SC202CS_SENSOR_ID, SENSOR_DRVNAME_SC202CS_MIPI_RAW, SC202CS_MIPI_RAW_SensorInit},
++#endif
++#if defined(SC520CS_MIPI_RAW)
++	{SC520CS_SENSOR_ID, SENSOR_DRVNAME_SC520CS_MIPI_RAW, SC520CS_MIPI_RAW_SensorInit},
 +#endif
 +#if defined(SC202CS_MIPI_SUB_RAW)
 +	{SC202CS_SUB_SENSOR_ID, SENSOR_DRVNAME_SC202CS_MIPI_SUB_RAW, SC202CS_MIPI_SUB_RAW_SensorInit},
