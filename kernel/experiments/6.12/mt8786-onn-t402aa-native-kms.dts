@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include "mt8786-onn-t402aa-native-display-panfrost.dts"
+
+/* Keep LK scanout until the native DRM driver programs the panel. */
+&{/chosen/framebuffer@7aa40000} {
+	status = "disabled";
+};
