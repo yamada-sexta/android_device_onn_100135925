@@ -1,0 +1,18 @@
+--- a/drivers/tee/gud/500/MobiCoreDriver/mci/mcinq.h
++++ b/drivers/tee/gud/500/MobiCoreDriver/mci/mcinq.h
+@@ -86,5 +86,5 @@
+ struct notification_queue {
+ 	struct notification_queue_header hdr;		/** Queue header */
+-	struct notification notification[MIN_NQ_ELEM];	/** Elements */
++	struct notification notification[MAX_NQ_ELEM];	/** Elements */
+ };
+ 
+--- a/drivers/tee/gud/500/MobiCoreDriver/nq.c
++++ b/drivers/tee/gud/500/MobiCoreDriver/nq.c
+@@ -45,5 +45,5 @@
+ #include "nq.h"
+ 
+-#define NQ_NUM_ELEMS		64
++#define NQ_NUM_ELEMS		MAX_NQ_ELEM
+ #define DEFAULT_TIMEOUT_MS	20000	/* We do nothing on timeout anyway */
+ 
