@@ -1,0 +1,23 @@
+--- a/kernel/kernel_device_modules-6.12/drivers/soc/mediatek/Makefile
++++ b/kernel/kernel_device_modules-6.12/drivers/soc/mediatek/Makefile
+@@ -25,6 +25,9 @@
+ obj-$(CONFIG_DEVICE_MODULES_MTK_MMSYS_MUTEX) += mtk-mutex.o
+ 
+ ifeq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
++ifeq ($(CONFIG_COMMON_CLK_MT6768),y)
++obj-$(CONFIG_DEVICE_MODULES_MTK_SCPSYS) += mtk-scpsys.o mtk-scpsys-mt6768.o
++endif
+ obj-$(CONFIG_DEVICE_MODULES_MTK_PMIC_WRAP) += mtk-pmic-wrap.o
+ obj-$(CONFIG_MTK_DVFSRC) += mtk-dvfsrc.o
+ CFLAGS_mtk-pmic-wrap.o += -I$(src)/include -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/include/mt-plat
+--- a/kernel/kernel_device_modules-6.12/drivers/soc/mediatek/mtk-scpsys.c
++++ b/kernel/kernel_device_modules-6.12/drivers/soc/mediatek/mtk-scpsys.c
+@@ -2866,7 +2866,7 @@
+ static struct platform_driver scpsys_drv = {
+ 	.probe = scpsys_probe,
+ 	.driver = {
+-		.name = "mtk-scpsys",
++		.name = "mtk-bsp-scpsys",
+ 		.suppress_bind_attrs = true,
+ 		.owner = THIS_MODULE,
+ 		.of_match_table = of_match_ptr(of_scpsys_match_tbl),

@@ -1,0 +1,51 @@
+--- a/kernel/kernel_device_modules-6.12/Makefile.t402aa
++++ b/kernel/kernel_device_modules-6.12/Makefile.t402aa
+@@ -4,6 +4,7 @@
+ 
+ obj-y += drivers/mfd/
+ obj-y += drivers/clk/mediatek/
++obj-y += drivers/input/keyboard/
+ obj-y += drivers/soc/mediatek/
+ obj-y += drivers/regulator/
+ obj-y += drivers/pinctrl/mediatek/
+--- a/kernel/kernel_device_modules-6.12/drivers/input/keyboard/mtk-pmic-keys.c
++++ b/kernel/kernel_device_modules-6.12/drivers/input/keyboard/mtk-pmic-keys.c
+@@ -29,7 +29,6 @@
+ #include <linux/mfd/mt6661/core.h>
+ #include <linux/pinctrl/consumer.h>
+ #include <linux/atomic.h>
+-#include <soc/oplus/boot/oplus_project.h>
+ //#ifdef OPLUS_BUG_STABILITY
+ #include <linux/proc_fs.h>
+ #include <asm/uaccess.h>
+@@ -907,13 +906,6 @@
+ 		return -EINVAL;
+ 	}
+ 
+-	//#ifdef OPLUS_BUG_STABILITY
+-	if( get_eng_version() == PREVERSION ) {
+-		pr_err("%s force to enable volumekey dump in preversion build\n", __func__);
+-		aee_kpd_enable = 1;
+-	}
+-	//#endif /* OPLUS_BUG_STABILITY */
+-
+ 	pr_err("%s enable:%d\n", __func__, aee_kpd_enable);
+ 
+ 	return len;
+@@ -1147,14 +1139,8 @@
+ 	voldown_timer.function = voldown_timer_func;
+ 
+ 	init_proc_aee_kpd_enable();
+-	if(get_eng_version() == AGING ||
+-	   get_eng_version() == PREVERSION ||
+-	   get_eng_version() == HIGH_TEMP_AGING ||
+-	   get_eng_version() == FACTORY) {
+-		aee_kpd_enable = 1;
+-	} else {
+-		aee_kpd_enable = 0;
+-	}
++	/* The published BSP omits Oplus project-version detection. */
++	aee_kpd_enable = 0;
+ 	//#endif /* OPLUS_BUG_STABILITY */
+ 
+ 	return 0;

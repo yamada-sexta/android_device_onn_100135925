@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include <dt-bindings/input/input.h>
+
+/* Use the 6.12 keypad binding with the board's stock matrix and IRQ polarity. */
+&keypad {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 73 IRQ_TYPE_EDGE_FALLING>;
+	mediatek,hw-map-num = <1>;
+	mediatek,hw-init-map = <KEY_VOLUMEUP>;
+};
+
+/* The MT6358 reset-key pin is wired to volume down on t402aa. */
+&{/pwrap@1000d000/mt6358-pmic/mt6358keys/home} {
+	linux,keycodes = <KEY_VOLUMEDOWN>;
+};
