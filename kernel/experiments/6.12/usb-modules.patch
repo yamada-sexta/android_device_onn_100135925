@@ -1,0 +1,37 @@
+--- a/kernel/kernel_device_modules-6.12/Makefile.t402aa
++++ b/kernel/kernel_device_modules-6.12/Makefile.t402aa
+@@ -12,3 +12,6 @@
+ obj-y += drivers/mmc/host/
+ obj-y += drivers/tee/
+ obj-$(CONFIG_MTK_ENABLE_GENIEZONE) += drivers/misc/mediatek/geniezone/
++
++obj-$(CONFIG_USB_MTK_HDRC) += drivers/misc/mediatek/usb/usb20/
++obj-$(CONFIG_DEVICE_MODULES_PHY_MTK_TPHY) += drivers/phy/mediatek/
+diff --git a/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/usb/usb20/Makefile b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/usb/usb20/Makefile
+new file mode 100644
+index 00000000..36822c47
+--- /dev/null
++++ b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/usb/usb20/Makefile
+@@ -0,0 +1,14 @@
++# SPDX-License-Identifier: GPL-2.0-only
++# Built-in equivalent of the MediaTek musb_hdrc DDK target.
++obj-$(CONFIG_USB_MTK_HDRC) += musb_hdrc.o
++musb_hdrc-y := musb_core.o musb_virthub.o musb_host.o musb_gadget_ep0.o \
++	musb_gadget.o musb_trace.o musbhsdma.o usb20_host.o
++musb_hdrc-$(CONFIG_MTK_MUSB_DUAL_ROLE) += musb_dr.o
++musb_hdrc-$(CONFIG_PROC_FS) += musb_debugfs.o
++musb_hdrc-$(CONFIG_MTK_MUSB_QMU_SUPPORT) += mtk_qmu.o musb_qmu.o
++
++ccflags-y += -I$(src) -I$(src)/musb_main
++ccflags-y += -I$(srctree)/drivers/usb/gadget -I$(srctree)/drivers/usb/gadget/function
++ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/include
++ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/base/power/include
++ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/include/spm
+diff --git a/kernel/kernel_device_modules-6.12/drivers/phy/mediatek/Makefile b/kernel/kernel_device_modules-6.12/drivers/phy/mediatek/Makefile
+new file mode 100644
+index 00000000..f8d19184
+--- /dev/null
++++ b/kernel/kernel_device_modules-6.12/drivers/phy/mediatek/Makefile
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-$(CONFIG_DEVICE_MODULES_PHY_MTK_TPHY) += phy-mtk-tphy.o

@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include "mt8786-onn-t402aa.dts"
+
+/* USB diagnostic mode does not depend on the stock Type-C/charger drivers. */
+&usb {
+	dr_mode = "peripheral";
+	/delete-property/ usb-role-switch;
+	/delete-node/ port;
+};
+
+&extcon_usb {
+	status = "disabled";
+	/delete-node/ port;
+};
