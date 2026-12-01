@@ -1,0 +1,106 @@
+--- a/vendor/mediatek/kernel_modules/connectivity/common/common_main/core/wmt_core.c
++++ b/vendor/mediatek/kernel_modules/connectivity/common/common_main/core/wmt_core.c
+@@ -2197,6 +2197,21 @@
+ 	else
+ 		WMT_INFO_FUNC("WMT-CORE: [HW RST] WMT_CTRL_POWER_OFF ok (%d)", iRet);
+ #endif
++	/*
++	 * Stop BTIF while CONSYS can still deassert its DMA interrupt.
++	 * Closing STP after reset leaves the RX DMA line active during reset.
++	 */
++	if (gMtkWmtCtx.wmtHifConf.hifType == WMT_HIF_BTIF &&
++	    osal_test_bit(WMT_STAT_STP_OPEN, &gDevWmt.state)) {
++		ctrlPa1 = 0;
++		ctrlPa2 = 0;
++		iRet = wmt_core_ctrl(WMT_CTRL_STP_CLOSE, &ctrlPa1, &ctrlPa2);
++		if (iRet) {
++			WMT_ERR_FUNC("BTIF close before CONSYS reset failed (%d)\n", iRet);
++			return iRet;
++		}
++		WMT_INFO_FUNC("BTIF closed before CONSYS reset\n");
++	}
+ 	gMtkWmtCtx.eDrvStatus[WMTDRV_TYPE_WMT] = DRV_STS_POWER_OFF;
+ 
+     /*-->PesetCombo chip*/
+@@ -2206,13 +2221,14 @@
+ 	else
+ 		WMT_INFO_FUNC("WMT-CORE: -->[HW RST] ok\n");
+ 
+-	/* 4  close stp */
+-	ctrlPa1 = 0;
+-	ctrlPa2 = 0;
+-	iRet = wmt_core_ctrl(WMT_CTRL_STP_CLOSE, &ctrlPa1, &ctrlPa2);
+-	if (iRet) {
+-		WMT_ERR_FUNC("WMT-CORE: wmt close stp failed\n");
+-		return -1;
++	if (gMtkWmtCtx.wmtHifConf.hifType != WMT_HIF_BTIF) {
++		ctrlPa1 = 0;
++		ctrlPa2 = 0;
++		iRet = wmt_core_ctrl(WMT_CTRL_STP_CLOSE, &ctrlPa1, &ctrlPa2);
++		if (iRet) {
++			WMT_ERR_FUNC("WMT-CORE: wmt close stp failed\n");
++			return -1;
++		}
+ 	}
+ 
+ 	wmt_core_dump_func_state("AF HW RST");
+--- a/vendor/mediatek/kernel_modules/connectivity/btif/common/mtk_btif.c
++++ b/vendor/mediatek/kernel_modules/connectivity/btif/common/mtk_btif.c
+@@ -1349,8 +1349,9 @@
+ 	struct _MTK_DMA_INFO_STR_ *p_dma_info = p_btif->p_rx_dma->p_dma_info;
+ 	struct _MTK_BTIF_IRQ_STR_ *p_irq = p_btif->p_rx_dma->p_dma_info->p_irq;
+ 
+-	hal_btif_dma_rx_cb_reg(p_dma_info, (dma_rx_buf_write) NULL);
+ 	_btif_irq_free(p_irq, p_btif);
++	hal_btif_dma_ier_ctrl(p_dma_info, false);
++	hal_btif_dma_rx_cb_reg(p_dma_info, NULL);
+ /*disable BTIF Rx DMA channel*/
+ 	hal_btif_dma_ctrl(p_dma_info, DMA_CTRL_DISABLE);
+ /*disable clock output*/
+@@ -1599,9 +1600,9 @@
+ /*set BTIF's state to disable state*/
+ 	p_btif->enable = false;
+ 
++	_btif_controller_rx_free(p_btif);
++	_btif_controller_tx_free(p_btif);
+ 	_btif_controller_free(p_btif);
+-	_btif_controller_tx_free(p_btif);
+-	_btif_controller_rx_free(p_btif);
+ 
+ /*reset BTIF's rx_cb function*/
+ 	p_btif->rx_cb = NULL;
+@@ -1722,9 +1723,9 @@
+ 		(p_btif->rx_mode == BTIF_MODE_DMA &&
+ 			hal_btif_dma_check_status(p_btif->p_rx_dma->p_dma_info) < 0)) {
+ 		BTIF_ERR_FUNC("tx or rx dma is reset. re-init btif");
++		_btif_controller_rx_free(p_btif);
++		_btif_controller_tx_free(p_btif);
+ 		_btif_controller_free(p_btif);
+-		_btif_controller_tx_free(p_btif);
+-		_btif_controller_rx_free(p_btif);
+ 		i_ret = _btif_init(p_btif);
+ 	}
+ 
+--- a/vendor/mediatek/kernel_modules/connectivity/btif/common/plat_inc/btif_dma_pub.h
++++ b/vendor/mediatek/kernel_modules/connectivity/btif/common/plat_inc/btif_dma_pub.h
+@@ -65,6 +65,8 @@
+  * RETURNS
+  *  0 means success; negative means fail
+  *****************************************************************************/
++int hal_btif_dma_ier_ctrl(struct _MTK_DMA_INFO_STR_ *p_dma_info, bool en);
++
+ int hal_btif_dma_ctrl(struct _MTK_DMA_INFO_STR_ *p_dma_info,
+ 		      enum _ENUM_DMA_CTRL_  ctrl_id);
+ 
+--- a/vendor/mediatek/kernel_modules/connectivity/btif/common/btif_dma_plat.c
++++ b/vendor/mediatek/kernel_modules/connectivity/btif/common/btif_dma_plat.c
+@@ -120,9 +120,6 @@
+  * RETURNS
+  *  0 means success, negative means fail
+  *****************************************************************************/
+-static int hal_btif_dma_ier_ctrl(struct _MTK_DMA_INFO_STR_ *p_dma_info,
+-				 bool en);
+-
+ /*****************************************************************************
+  * FUNCTION
+  *  hal_dma_receive_data

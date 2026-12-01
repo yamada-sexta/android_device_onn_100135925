@@ -1,0 +1,1082 @@
+--- a/Kbuild
++++ b/Kbuild
+@@ -1,5 +1,5 @@
+ obj-m += t402aa-vcodec.o
+-t402aa-vcodec-y := module.o vcu/mtk_vcu.o vcu/mtk_vcodec_mem.o mtk_vcodec_dec_drv.o vdec_drv_if.o mtk_vcodec_dec.o mt6768/mtk_vcodec_dec_pm.o vdec/vdec_common_if.o vdec_vcu_if.o mtk_vcodec_enc.o mtk_vcodec_enc_drv.o mt6768/mtk_vcodec_enc_pm.o venc_drv_if.o venc/venc_common_if.o venc_vcu_if.o mt6768/mtk_vcodec_intr.o mtk_vcodec_util.o mt6768/vcodec_dvfs.o mt6768/vcodec_bw.o
++t402aa-vcodec-y := module.o vcu/mtk_vcu.o vcu/mtk_vcu_fd.o vcu/mtk_vcodec_mem.o mtk_vcodec_dec_drv.o vdec_drv_if.o mtk_vcodec_dec.o mt6768/mtk_vcodec_dec_pm.o vdec/vdec_common_if.o vdec_vcu_if.o mtk_vcodec_enc.o mtk_vcodec_enc_drv.o mt6768/mtk_vcodec_enc_pm.o venc_drv_if.o venc/venc_common_if.o venc_vcu_if.o mt6768/mtk_vcodec_intr.o mtk_vcodec_util.o mt6768/vcodec_dvfs.o mt6768/vcodec_bw.o
+ ccflags-y += -DCONFIG_VIDEO_MEDIATEK_VCU_MODULE=1 -DCONFIG_VIDEO_MEDIATEK_VCODEC_MODULE=1
+ ccflags-y += -I$(src) -I$(src)/mt6768 -I$(src)/vcu -I$(src)/vcu/include
+ ccflags-y += -I$(T402AA_STOCK)/drivers/misc/mediatek/smi -I$(T402AA_STOCK)/drivers/misc/mediatek/smi/mt6768
+--- a/vcu/mtk_vcu.c
++++ b/vcu/mtk_vcu.c
+@@ -42,6 +42,7 @@
+ #include "mtk_vcodec_mem.h"
+ #include <uapi/linux/mtk_vcu_controls.h>
+ #include "mtk_vcu.h"
++#include "mtk_vcu_fd.h"
+ #include "smi_public.h"
+ #if defined(CONFIG_MTK_SVP_ON_MTEE_SUPPORT)
+ #include "tz_m4u.h"
+@@ -295,6 +296,7 @@
+ 	wait_queue_head_t ack_wq[VCU_CODEC_MAX];
+ 	bool ipi_id_ack[IPI_MAX];
+ 	wait_queue_head_t get_wq[VCU_CODEC_MAX];
++	struct vcu_fd_bridge fd_bridge;
+ 	atomic_t ipi_got[VCU_CODEC_MAX];
+ 	atomic_t ipi_done[VCU_CODEC_MAX];
+ 	struct share_obj user_obj[VCU_CODEC_MAX];
+@@ -483,6 +485,30 @@
+ }
+ EXPORT_SYMBOL_GPL(vcu_ipi_send);
+ 
++int vcu_dma_buf_fd(struct platform_device *pdev, struct dma_buf *dmabuf,
++		   int max_fd, u64 *cookie)
++{
++	struct mtk_vcu *vcu;
++
++	if (!pdev)
++		return -ENODEV;
++	vcu = platform_get_drvdata(pdev);
++	if (!vcu)
++		return -ENODEV;
++	return vcu_fd_bridge_import(&vcu->fd_bridge, dmabuf, max_fd, cookie);
++}
++
++void vcu_dma_buf_fd_put(struct platform_device *pdev, u64 *cookie)
++{
++	struct mtk_vcu *vcu;
++
++	if (!*cookie || !pdev)
++		return;
++	vcu = platform_get_drvdata(pdev);
++	if (vcu)
++		vcu_fd_bridge_release(&vcu->fd_bridge, cookie);
++}
++
+ static int vcu_ipi_get(struct mtk_vcu *vcu, unsigned long arg)
+ {
+ 	unsigned int i = 0;
+@@ -506,13 +532,17 @@
+ 	 * Different threads use differnet variables, e.g. ipi_done.
+ 	 */
+ 	atomic_set(&vcu->ipi_done[i], 1);
+-	ret = wait_event_freezable(vcu->get_wq[i],
+-				   atomic_read(&vcu->ipi_got[i]));
+-
+-	if (ret != 0) {
+-		pr_info("[VCU][%d][%d] wait event return %d @%s\n",
+-			vcu->vcuid, i, ret, __func__);
+-		return ret;
++	for (;;) {
++		ret = wait_event_freezable(vcu->get_wq[i],
++				atomic_read(&vcu->ipi_got[i]) ||
++				vcu_fd_bridge_pending(&vcu->fd_bridge));
++		if (ret)
++			return ret;
++
++		if (vcu_fd_bridge_pending(&vcu->fd_bridge))
++			vcu_fd_bridge_dispatch(&vcu->fd_bridge);
++		if (atomic_read(&vcu->ipi_got[i]))
++			break;
+ 	}
+ 	ret = copy_to_user(user_data_addr, &vcu->user_obj[i],
+ 			   (unsigned long)sizeof(struct share_obj));
+@@ -1431,7 +1461,10 @@
+ {
+ 	vcu_dbg_log("mtk_vcu_get_task %p\n", vcud_task);
+ 
+-	if (reset == 1) {
++	if (reset == 1 && vcud_task) {
++		if (vcu_mtkdev[0])
++			vcu_fd_bridge_set_owner(&vcu_mtkdev[0]->fd_bridge, NULL);
++		put_task_struct(vcud_task);
+ 		vcud_task = NULL;
+ 		files = NULL;
+ 	}
+@@ -1553,6 +1586,7 @@
+ static int mtk_vcu_open(struct inode *inode, struct file *file)
+ {
+ 	int vcuid = 0;
++	bool is_daemon = !strcmp(current->comm, "vpud");
+ 	struct mtk_vcu_queue *vcu_queue;
+ 
+ 	mutex_lock(&vcu_ptr->vcu_dev_mutex);
+@@ -1561,7 +1595,7 @@
+ 		vcuid = 2;
+ 	else if (strcmp(current->comm, "mdpd") == 0)
+ 		vcuid = 1;
+-	else if (strcmp(current->comm, "vpud") == 0) {
++	else if (is_daemon) {
+ 		vcu_get_file_lock();
+ 		if (vcud_task &&
+ 			(current->tgid != vcud_task->tgid ||
+@@ -1570,8 +1604,6 @@
+ 			mutex_unlock(&vcu_ptr->vcu_dev_mutex);
+ 			return -EACCES;
+ 		}
+-		vcud_task = current->group_leader;
+-		files = vcud_task->files;
+ 		vcu_put_file_lock();
+ 		vcuid = 0;
+ 	} else if (strcmp(current->comm, "vdec_srv") == 0 ||
+@@ -1581,8 +1613,7 @@
+ 		pr_info("[VCU] thread name: %s\n", current->comm);
+ 	}
+ 
+-	vcu_mtkdev[vcuid]->vcuid = vcuid;
+-	if (IS_ERR_OR_NULL(vcu_mtkdev[vcuid]->clt_vdec[0])) {
++	if (!vcu_mtkdev[vcuid] || IS_ERR_OR_NULL(vcu_mtkdev[vcuid]->clt_vdec[0])) {
+ 		mutex_unlock(&vcu_ptr->vcu_dev_mutex);
+ 		return -EINVAL;
+ 	}
+@@ -1596,6 +1627,16 @@
+ 	}
+ 	vcu_queue->vcu = vcu_mtkdev[vcuid];
+ 	file->private_data = vcu_queue;
++	if (is_daemon) {
++		vcu_get_file_lock();
++		if (!vcud_task) {
++			vcud_task = current->group_leader;
++			get_task_struct(vcud_task);
++			files = vcud_task->files;
++			vcu_fd_bridge_set_owner(&vcu_mtkdev[0]->fd_bridge, vcud_task);
++		}
++		vcu_put_file_lock();
++	}
+ 	vcu_ptr->vpud_killed.count = 0;
+ 	atomic_inc(&vcu_ptr->open_cnt);
+ 	vcu_ptr->abort = false;
+@@ -2482,6 +2523,7 @@
+ 	init_waitqueue_head(&vcu->ack_wq[VCU_VENC]);
+ 	init_waitqueue_head(&vcu->get_wq[VCU_VDEC]);
+ 	init_waitqueue_head(&vcu->get_wq[VCU_VENC]);
++	vcu_fd_bridge_init(&vcu->fd_bridge, &vcu->get_wq[VCU_VDEC], &vcu->get_wq[VCU_VENC]);
+ 	init_waitqueue_head(&vcu->gce_wq[VCU_VDEC]);
+ 	init_waitqueue_head(&vcu->gce_wq[VCU_VENC]);
+ 	init_waitqueue_head(&vcu->vdec_log_get_wq);
+@@ -2734,6 +2776,11 @@
+ {
+ 	struct mtk_vcu *vcu = platform_get_drvdata(pdev);
+ 
++	if (vcu == vcu_mtkdev[0]) {
++		vcu_get_file_lock();
++		vcu_get_task(NULL, NULL, 1);
++		vcu_put_file_lock();
++	}
+ 	vcu_free_d_ext_mem(vcu);
+ 	if (vcu->is_open == true) {
+ 		filp_close(vcu->file, NULL);
+--- /dev/null
++++ b/vcu/mtk_vcu_fd.c
+@@ -0,0 +1,272 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <linux/completion.h>
++#include <linux/dma-buf.h>
++#include <linux/file.h>
++#include <linux/jiffies.h>
++#include <linux/pid.h>
++#include <linux/sched/task.h>
++#include <linux/slab.h>
++#include <linux/wait.h>
++
++#include "mtk_vcu_fd.h"
++
++int close_fd_if_file(unsigned int fd, struct file *expected);
++
++struct vcu_fd_mapping {
++	struct list_head link;
++	struct file *file;
++	struct files_struct *table;
++	u64 cookie;
++	int fd;
++	bool released;
++};
++
++struct vcu_fd_request {
++	struct list_head link;
++	struct completion complete;
++	struct vcu_fd_mapping *mapping;
++	int max_fd;
++	int result;
++	u64 generation;
++};
++
++static bool vcu_fd_in_owner(struct vcu_fd_bridge *bridge)
++{
++	bool shared_table;
++
++	if (!bridge->owner || bridge->owner_pid != task_tgid(current))
++		return false;
++
++	task_lock(bridge->owner);
++	shared_table = bridge->owner->files == bridge->owner_table &&
++		       current->files == bridge->owner_table && current->files;
++	task_unlock(bridge->owner);
++	return shared_table;
++}
++
++static void vcu_fd_free(struct vcu_fd_mapping *mapping)
++{
++	list_del(&mapping->link);
++	fput(mapping->file);
++	kfree(mapping);
++}
++
++static void vcu_fd_close(struct vcu_fd_mapping *mapping)
++{
++	if (mapping->table == current->files)
++		close_fd_if_file(mapping->fd, mapping->file);
++}
++
++static int vcu_fd_install(struct vcu_fd_bridge *bridge,
++			  struct vcu_fd_mapping *mapping, int max_fd)
++{
++	int fd;
++
++	fd = receive_fd(mapping->file, NULL, O_CLOEXEC);
++	if (fd < 0)
++		return fd;
++	if (fd > max_fd) {
++		close_fd_if_file(fd, mapping->file);
++		return -EMFILE;
++	}
++
++	mapping->fd = fd;
++	mapping->table = current->files;
++	mapping->cookie = ++bridge->next_cookie;
++	if (!mapping->cookie)
++		mapping->cookie = ++bridge->next_cookie;
++	list_add_tail(&mapping->link, &bridge->installed);
++	return fd;
++}
++
++static void vcu_fd_wake(struct vcu_fd_bridge *bridge)
++{
++	wake_up(bridge->decoder_wait);
++	wake_up(bridge->encoder_wait);
++}
++
++void vcu_fd_bridge_init(struct vcu_fd_bridge *bridge,
++			struct wait_queue_head *decoder, struct wait_queue_head *encoder)
++{
++	mutex_init(&bridge->lock);
++	INIT_LIST_HEAD(&bridge->pending);
++	INIT_LIST_HEAD(&bridge->installed);
++	atomic_set(&bridge->pending_count, 0);
++	bridge->decoder_wait = decoder;
++	bridge->encoder_wait = encoder;
++}
++
++void vcu_fd_bridge_set_owner(struct vcu_fd_bridge *bridge, struct task_struct *owner)
++{
++	struct vcu_fd_request *req, *next;
++	struct vcu_fd_mapping *mapping, *tmp;
++	bool in_owner;
++
++	mutex_lock(&bridge->lock);
++	if (owner == bridge->owner)
++		goto out;
++
++	in_owner = vcu_fd_in_owner(bridge);
++	list_for_each_entry_safe(mapping, tmp, &bridge->installed, link) {
++		if (in_owner)
++			vcu_fd_close(mapping);
++		vcu_fd_free(mapping);
++	}
++	list_for_each_entry_safe(req, next, &bridge->pending, link) {
++		list_del_init(&req->link);
++		req->result = -ENODEV;
++		complete(&req->complete);
++	}
++	atomic_set(&bridge->pending_count, 0);
++
++	if (owner)
++		get_task_struct(owner);
++	if (bridge->owner)
++		put_task_struct(bridge->owner);
++	bridge->owner = owner;
++	bridge->generation++;
++	if (owner) {
++		task_lock(owner);
++		WRITE_ONCE(bridge->owner_table, owner->files);
++		task_unlock(owner);
++	} else {
++		WRITE_ONCE(bridge->owner_table, NULL);
++	}
++	WRITE_ONCE(bridge->owner_pid, owner ? task_tgid(owner) : NULL);
++out:
++	mutex_unlock(&bridge->lock);
++}
++
++bool vcu_fd_bridge_pending(struct vcu_fd_bridge *bridge)
++{
++	return READ_ONCE(bridge->owner_pid) == task_tgid(current) &&
++	       READ_ONCE(bridge->owner_table) == current->files &&
++	       atomic_read(&bridge->pending_count);
++}
++
++void vcu_fd_bridge_dispatch(struct vcu_fd_bridge *bridge)
++{
++	struct vcu_fd_mapping *mapping, *tmp;
++	struct vcu_fd_request *req, *next;
++	bool in_owner;
++
++	mutex_lock(&bridge->lock);
++	if (bridge->owner_pid != task_tgid(current) ||
++	    bridge->owner_table != current->files)
++		goto out;
++
++	in_owner = vcu_fd_in_owner(bridge);
++	list_for_each_entry_safe(mapping, tmp, &bridge->installed, link) {
++		if (!mapping->released)
++			continue;
++		if (in_owner)
++			vcu_fd_close(mapping);
++		vcu_fd_free(mapping);
++		atomic_dec(&bridge->pending_count);
++	}
++
++	list_for_each_entry_safe(req, next, &bridge->pending, link) {
++		list_del_init(&req->link);
++		atomic_dec(&bridge->pending_count);
++		req->result = in_owner ?
++			vcu_fd_install(bridge, req->mapping, req->max_fd) : -EXDEV;
++		complete(&req->complete);
++	}
++out:
++	mutex_unlock(&bridge->lock);
++}
++
++int vcu_fd_bridge_import(struct vcu_fd_bridge *bridge, struct dma_buf *dmabuf,
++			 int max_fd, u64 *cookie)
++{
++	struct vcu_fd_request req;
++	struct vcu_fd_mapping *mapping;
++	long remaining;
++	int ret;
++
++	if (WARN_ON_ONCE(*cookie))
++		return -EBUSY;
++	if (!dmabuf)
++		return 0;
++
++	mapping = kzalloc(sizeof(*mapping), GFP_KERNEL);
++	if (!mapping)
++		return -ENOMEM;
++	mapping->file = get_file(dmabuf->file);
++
++	mutex_lock(&bridge->lock);
++	if (!bridge->owner) {
++		ret = -ENODEV;
++		goto finish;
++	}
++	if (bridge->owner_pid == task_tgid(current)) {
++		ret = vcu_fd_in_owner(bridge) ?
++			vcu_fd_install(bridge, mapping, max_fd) : -EXDEV;
++		goto finish;
++	}
++
++	init_completion(&req.complete);
++	req.mapping = mapping;
++	req.max_fd = max_fd;
++	req.generation = bridge->generation;
++	list_add_tail(&req.link, &bridge->pending);
++	atomic_inc(&bridge->pending_count);
++	mutex_unlock(&bridge->lock);
++	vcu_fd_wake(bridge);
++
++	remaining = wait_for_completion_killable_timeout(&req.complete,
++							  msecs_to_jiffies(1000));
++	mutex_lock(&bridge->lock);
++	if (!list_empty(&req.link)) {
++		list_del(&req.link);
++		atomic_dec(&bridge->pending_count);
++		ret = remaining < 0 ? remaining : -ETIMEDOUT;
++	} else {
++		ret = req.result;
++		/* A concurrent daemon exit already freed successful imports. */
++		if (ret >= 0 && req.generation != bridge->generation) {
++			mutex_unlock(&bridge->lock);
++			return -ENODEV;
++		}
++	}
++
++finish:
++	if (ret >= 0)
++		*cookie = mapping->cookie;
++	mutex_unlock(&bridge->lock);
++	if (ret < 0) {
++		fput(mapping->file);
++		kfree(mapping);
++	}
++	return ret;
++}
++
++void vcu_fd_bridge_release(struct vcu_fd_bridge *bridge, u64 *cookie)
++{
++	struct vcu_fd_mapping *mapping;
++	bool wake = false;
++
++	if (!*cookie)
++		return;
++
++	mutex_lock(&bridge->lock);
++	list_for_each_entry(mapping, &bridge->installed, link) {
++		if (mapping->cookie != *cookie)
++			continue;
++		if (vcu_fd_in_owner(bridge)) {
++			if (mapping->released)
++				atomic_dec(&bridge->pending_count);
++			vcu_fd_close(mapping);
++			vcu_fd_free(mapping);
++		} else if (!mapping->released) {
++			mapping->released = true;
++			atomic_inc(&bridge->pending_count);
++			wake = true;
++		}
++		break;
++	}
++	*cookie = 0;
++	mutex_unlock(&bridge->lock);
++	if (wake)
++		vcu_fd_wake(bridge);
++}
+--- /dev/null
++++ b/vcu/mtk_vcu_fd.h
+@@ -0,0 +1,45 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef MTK_VCU_FD_H
++#define MTK_VCU_FD_H
++
++#include <linux/atomic.h>
++#include <linux/list.h>
++#include <linux/mutex.h>
++#include <linux/types.h>
++
++struct dma_buf;
++struct files_struct;
++struct pid;
++struct platform_device;
++struct task_struct;
++struct wait_queue_head;
++
++struct vcu_fd_bridge {
++	struct mutex lock;
++	struct task_struct *owner;
++	struct pid *owner_pid;
++	struct files_struct *owner_table;
++	struct wait_queue_head *decoder_wait;
++	struct wait_queue_head *encoder_wait;
++	struct list_head pending;
++	struct list_head installed;
++	atomic_t pending_count;
++	u64 next_cookie;
++	u64 generation;
++};
++
++void vcu_fd_bridge_init(struct vcu_fd_bridge *bridge,
++			struct wait_queue_head *decoder, struct wait_queue_head *encoder);
++void vcu_fd_bridge_set_owner(struct vcu_fd_bridge *bridge, struct task_struct *owner);
++bool vcu_fd_bridge_pending(struct vcu_fd_bridge *bridge);
++void vcu_fd_bridge_dispatch(struct vcu_fd_bridge *bridge);
++
++int vcu_fd_bridge_import(struct vcu_fd_bridge *bridge, struct dma_buf *dmabuf,
++			 int max_fd, u64 *cookie);
++void vcu_fd_bridge_release(struct vcu_fd_bridge *bridge, u64 *cookie);
++
++int vcu_dma_buf_fd(struct platform_device *pdev, struct dma_buf *dmabuf,
++		   int max_fd, u64 *cookie);
++void vcu_dma_buf_fd_put(struct platform_device *pdev, u64 *cookie);
++
++#endif
+--- a/mtk_vcodec_util.h
++++ b/mtk_vcodec_util.h
+@@ -42,7 +42,6 @@
+ 	struct dma_buf *dmabuf;
+ 	__u32 flags;
+ 	__u32 index;
+-	__s64 buf_fd;
+ };
+ 
+ /**
+--- a/mtk_vcodec_dec.h
++++ b/mtk_vcodec_dec.h
+@@ -37,6 +37,8 @@
+ 	long long timestamp;
+ 	unsigned int    index;
+ 	int             general_buf_fd;
++	u64             vcu_plane_cookies[VIDEO_MAX_PLANES];
++	u64             vcu_general_cookie;
+ 	struct  dma_buf *dma_general_buf;
+ 	dma_addr_t dma_general_addr;
+ };
+--- a/mtk_vcodec_dec.c
++++ b/mtk_vcodec_dec.c
+@@ -10,6 +10,7 @@
+ 
+ #include "mtk_vcodec_drv.h"
+ #include "mtk_vcodec_dec.h"
++#include "mtk_vcu_fd.h"
+ #include "mtk_vcodec_intr.h"
+ #include "mtk_vcodec_util.h"
+ #include "mtk_vcodec_dec_pm.h"
+@@ -2435,6 +2436,12 @@
+ 	if (vb->vb2_queue->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
+ 		!vb2_is_streaming(vb->vb2_queue)) {
+ 		mutex_lock(&ctx->buf_lock);
++		for (i = 0; i < VIDEO_MAX_PLANES; i++)
++			vcu_dma_buf_fd_put(ctx->dev->vcu_plat_dev,
++					   &buf->frame_buffer.vcu_plane_cookies[i]);
++		vcu_dma_buf_fd_put(ctx->dev->vcu_plat_dev,
++				   &buf->frame_buffer.vcu_general_cookie);
++		buf->frame_buffer.general_buf_fd = -1;
+ 		if (buf->used == true) {
+ 			for (i = 0; i < buf->frame_buffer.num_planes; i++) {
+ 				fput(buf->frame_buffer.fb_base[i].dmabuf->file);
+@@ -2453,7 +2460,6 @@
+ 		struct vb2_v4l2_buffer, vb2_buf);
+ 	struct mtk_video_dec_buf *buf = container_of(vb2_v4l2,
+ 		struct mtk_video_dec_buf, vb);
+-	int i;
+ 
+ 	if (vb->vb2_queue->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
+ 		mtk_v4l2_debug(4, "[%d] pfb=%p used %d ready_to_display %d queued_in_v4l2 %d",
+@@ -2469,8 +2475,6 @@
+ 			buf->ready_to_display = false;
+ 			buf->queued_in_v4l2 = false;
+ 		}
+-		for (i = 0; i < VIDEO_MAX_PLANES; i++)
+-			buf->frame_buffer.fb_base[i].buf_fd = -1;
+ 	} else if (vb->vb2_queue->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
+ 		/* Do not reset EOS for 1st buffer with Early EOS*/
+ 		/* buf->lastframe = NON_EOS; */
+--- a/vdec_vcu_if.h
++++ b/vdec_vcu_if.h
+@@ -93,7 +93,9 @@
+ int vcu_dec_query_cap(struct vdec_vcu_inst *vcu, unsigned int id, void *out);
+ int vcu_dec_set_param(struct vdec_vcu_inst *vcu, unsigned int id,
+ 					  void *param, unsigned int size);
+-int get_mapped_fd(struct dma_buf *dmabuf);
+-void close_mapped_fd(unsigned int target_fd);
++struct vdec_inst;
++int vcu_dec_map_frame(struct vdec_vcu_inst *vcu, struct vdec_fb *fb,
++		      unsigned int num_planes, u64 *plane_cookies);
++void vdec_put_fb_to_free(struct vdec_inst *inst, struct vdec_fb *fb);
+ 
+ #endif
+--- a/vdec_vcu_if.c
++++ b/vdec_vcu_if.c
+@@ -16,6 +16,7 @@
+ #include "mtk_vcodec_util.h"
+ #include "vdec_ipi_msg.h"
+ #include "vdec_vcu_if.h"
++#include "mtk_vcu_fd.h"
+ #include "vdec_drv_if.h"
+ #include "smi_public.h"
+ 
+@@ -64,120 +65,54 @@
+ 	mtk_vcodec_debug(vcu, "- vcu_inst_addr = 0x%x", vcu->inst_addr);
+ }
+ 
+-inline int get_mapped_fd(struct dma_buf *dmabuf)
+-{
+-	int target_fd = 0;
+-#ifndef VIDEO_USE_IOVA
+-	unsigned long rlim_cur;
+-	unsigned long irqs;
+-	struct task_struct *task = NULL;
+-	struct files_struct *f = NULL;
+-	unsigned long flags = 0;
+-
+-	if (dmabuf == NULL || dmabuf->file == NULL)
+-		return 0;
+-
+-	vcu_get_file_lock();
+-
+-	vcu_get_task(&task, &f, 0);
+-	if (task == NULL || f == NULL) {
+-		vcu_put_file_lock();
+-		return -EMFILE;
+-	}
+-
+-	if (vcu_get_sig_lock(&flags) <= 0) {
+-		pr_info("%s() Failed to try lock...VPUD may die", __func__);
+-		vcu_put_file_lock();
+-		return -EMFILE;
+-	}
+-
+-	if (vcu_check_vpud_alive() == 0) {
+-		pr_info("%s() Failed to check vpud alive. VPUD died", __func__);
+-		vcu_put_file_lock();
+-		vcu_put_sig_lock(flags);
+-		return -EMFILE;
+-	}
+-	vcu_put_sig_lock(flags);
+-
+-	if (!lock_task_sighand(task, &irqs)) {
+-		vcu_put_file_lock();
+-		return -EMFILE;
+-	}
+-
+-	// get max number of open files
+-	rlim_cur = task_rlimit(task, RLIMIT_NOFILE);
+-	unlock_task_sighand(task, &irqs);
+-
+-	f = get_files_struct(task);
+-	if (!f) {
+-		vcu_put_file_lock();
+-		return -EMFILE;
+-	}
+-
+-	target_fd = __alloc_fd(f, 0, rlim_cur, O_CLOEXEC);
+-	if (target_fd < 0) {
+-		put_files_struct(f);
+-		vcu_put_file_lock();
+-		return -EMFILE;
+-	}
+-
+-	get_file(dmabuf->file);
+-
+-	__fd_install(f, target_fd, dmabuf->file);
+-
+-	put_files_struct(f);
+-	vcu_put_file_lock();
+-
+-	/* pr_info("get_mapped_fd: %d", target_fd); */
+-#endif
+-	return target_fd;
+-}
+-
+-inline void close_mapped_fd(unsigned int target_fd)
+-{
+-#ifndef VIDEO_USE_IOVA
+-	struct task_struct *task = NULL;
+-	struct files_struct *f = NULL;
+-	unsigned long flags = 0;
+-
+-	vcu_get_file_lock();
+-	vcu_get_task(&task, &f, 0);
+-	if (task == NULL || f == NULL) {
+-		vcu_put_file_lock();
+-		return;
+-	}
+-
+-	if (vcu_get_sig_lock(&flags) <= 0) {
+-		pr_info("%s() Failed to try lock...VPUD may die", __func__);
+-		vcu_put_file_lock();
+-		return;
+-	}
+-
+-	if (vcu_check_vpud_alive() == 0) {
+-		pr_info("%s() Failed to check vpud alive. VPUD died", __func__);
+-		vcu_put_file_lock();
+-		vcu_put_sig_lock(flags);
+-		return;
+-	}
+-	vcu_put_sig_lock(flags);
+-
+-	f = get_files_struct(task);
+-	if (!f) {
+-		vcu_put_file_lock();
+-		return;
+-	}
+-
+-	__close_fd(f, target_fd);
+-
+-	put_files_struct(f);
+-	vcu_put_file_lock();
+-#endif
+-}
+-
+-/*
+- * This function runs in interrupt context and it means there's a IPI MSG
+- * from VCU.
+- */
++int vcu_dec_map_frame(struct vdec_vcu_inst *vcu, struct vdec_fb *fb,
++		      unsigned int num_planes, u64 *plane_cookies)
++{
++	struct vdec_vsi *vsi = vcu->vsi;
++	unsigned int i;
++	int fd;
++
++	if (num_planes > VIDEO_MAX_PLANES)
++		return -EINVAL;
++	for (i = 0; i < num_planes; i++)
++		if (plane_cookies[i])
++			return -EBUSY;
++	if (fb->vcu_general_cookie)
++		return -EBUSY;
++
++	for (i = 0; i < num_planes; i++) {
++		fd = vcu_dma_buf_fd(vcu->dev, fb->fb_base[i].dmabuf,
++				    INT_MAX, &plane_cookies[i]);
++		if (fd < 0)
++			goto err;
++		vsi->dec.fb_fd[i] = fd;
++		vsi->dec.fb_dma[i] = fb->fb_base[i].dma_addr;
++	}
++
++	if (fb->dma_general_buf) {
++		fd = vcu_dma_buf_fd(vcu->dev, fb->dma_general_buf,
++				    INT_MAX, &fb->vcu_general_cookie);
++		if (fd < 0)
++			goto err;
++		fb->general_buf_fd = fd;
++		vsi->general_buf_fd = fd;
++		vsi->general_buf_size = fb->dma_general_buf->size;
++		vsi->general_buf_dma = fb->dma_general_addr;
++	} else {
++		fb->general_buf_fd = -1;
++		vsi->general_buf_fd = -1;
++		vsi->general_buf_size = 0;
++		vsi->general_buf_dma = 0;
++	}
++	return 0;
++
++err:
++	while (i)
++		vcu_dma_buf_fd_put(vcu->dev, &plane_cookies[--i]);
++	return fd;
++}
++
++/* VCU_SET_OBJECT dispatches this message from the daemon's ioctl. */
+ int vcu_dec_ipi_handler(void *data, unsigned int len, void *priv)
+ {
+ 	struct mtk_vcodec_dev *dev = (struct mtk_vcodec_dev *)priv;
+@@ -192,7 +127,6 @@
+ 	struct vdec_vsi *vsi;
+ 	long timeout_jiff;
+ 	int ret = 0;
+-	int i = 0;
+ 	struct list_head *p, *q;
+ 	struct mtk_vcodec_ctx *temp_ctx;
+ 	int msg_valid = 0;
+@@ -331,42 +265,19 @@
+ 			}
+ 			mtk_vcodec_debug(vcu, "- wait get fm pfb=0x%p\n", pfb);
+ 
+-			vsi->dec.vdec_fb_va = (u64)0;
+-			if (pfb != NULL) {
+-				vsi->dec.vdec_fb_va = (u64)(pfb->index + 1);
+-				vsi->dec.index = pfb->index;
+-				for (i = 0; i < pfb->num_planes; i++) {
+-					vsi->dec.fb_dma[i] = (u64)
+-						pfb->fb_base[i].dma_addr;
+-					vsi->dec.fb_fd[i] = (uint64_t)
+-						get_mapped_fd(
+-							pfb->fb_base[i].dmabuf);
+-					pfb->fb_base[i].buf_fd = (s64)
+-						vsi->dec.fb_fd[i];
+-					mtk_vcodec_debug(vcu, "+ vsi->dec.fb_fd[%d]:%llx\n",
+-						i, vsi->dec.fb_fd[i]);
+-				}
+-				if (pfb->dma_general_buf != 0) {
+-					vsi->general_buf_dma =
+-						pfb->dma_general_addr;
+-					pfb->general_buf_fd =
+-						(uint32_t)get_mapped_fd(
+-							pfb->dma_general_buf);
+-					vsi->general_buf_fd =
+-						pfb->general_buf_fd;
+-					vsi->general_buf_size =
+-						pfb->dma_general_buf->size;
+-					mtk_vcodec_debug(vcu, "get_mapped_fd fb->dma_general_buf = %p, mapped fd = %d, size = %lu",
+-						pfb->dma_general_buf,
+-						vsi->general_buf_fd,
+-						pfb->dma_general_buf->size);
++			vsi->dec.vdec_fb_va = 0;
++			vsi->dec.index = 0xFF;
++			if (pfb) {
++				ret = vcu_dec_map_frame(vcu, pfb, pfb->num_planes,
++							pfb->vcu_plane_cookies);
++				if (ret) {
++					vdec_put_fb_to_free(inst, pfb);
++					msg->status = ret;
+ 				} else {
+-					pfb->general_buf_fd = -1;
+-					vsi->general_buf_fd = -1;
+-					mtk_vcodec_debug(vcu, "no general buf dmabuf");
++					vsi->dec.vdec_fb_va = (u64)(pfb->index + 1);
++					vsi->dec.index = pfb->index;
+ 				}
+ 			} else {
+-				vsi->dec.index = 0xFF;
+ 				mtk_vcodec_err(vcu, "Cannot get frame buffer from V4l2\n");
+ 			}
+ 			mtk_vcodec_debug(vcu, "+ FB y_fd=%llx c_fd=%llx BS fd=0x%llx index:%d vdec_fb_va:%llx,dma_addr(%llx,%llx)",
+--- a/vdec/vdec_common_if.c
++++ b/vdec/vdec_common_if.c
+@@ -8,13 +8,14 @@
+ 
+ #include "mtk_vcodec_intr.h"
+ #include "vdec_vcu_if.h"
++#include "mtk_vcu_fd.h"
+ #include "vdec_drv_base.h"
+ #include "mtk_vcodec_dec.h"
+ #include "mtk_vcodec_drv.h"
+ #include "vdec_drv_if.h"
+ 
+ 
+-static void put_fb_to_free(struct vdec_inst *inst, struct vdec_fb *fb)
++void vdec_put_fb_to_free(struct vdec_inst *inst, struct vdec_fb *fb)
+ {
+ 	struct ring_fb_list *list;
+ 
+@@ -195,20 +196,16 @@
+ 	struct vdec_vcu_inst *vcu = &inst->vcu;
+ 	int ret = 0;
+ 	unsigned int data[3];
+-	uint64_t fb_dma[VIDEO_MAX_PLANES] = { 0 };
++	u64 bs_cookie = 0;
++	u64 frame_cookies[VIDEO_MAX_PLANES] = {};
+ 	uint32_t num_planes;
+ 	unsigned int i = 0;
+ 	unsigned int bs_fourcc = inst->ctx->q_data[MTK_Q_DATA_SRC].fmt->fourcc;
+ 	unsigned int fm_fourcc = inst->ctx->q_data[MTK_Q_DATA_DST].fmt->fourcc;
+ 	unsigned int *errormap_info = &inst->ctx->errormap_info[0];
+ 
+-	num_planes = fb ? inst->vsi->dec.fb_num_planes : 0U;
+-
+-	for (i = 0; i < num_planes; i++)
+-		fb_dma[i] = (u64)fb->fb_base[i].dma_addr;
+-
+-	mtk_vcodec_debug(inst, "+ [%d] FB y_dma=%llx c_dma=%llx va=%p num_planes %d",
+-		inst->num_nalu, fb_dma[0], fb_dma[1], fb, num_planes);
++	num_planes = fb ? inst->vsi->dec.fb_num_planes : 0;
++	*src_chg = 0;
+ 
+ 	/* bs NULL means flush decoder */
+ 	if (bs == NULL)
+@@ -222,38 +219,22 @@
+ 	inst->vsi->dec.vdec_bs_va = (u64)(bs->index + 1);
+ 	inst->vsi->dec.bs_dma = (uint64_t)bs->dma_addr;
+ 
+-	for (i = 0; i < num_planes; i++)
+-		inst->vsi->dec.fb_dma[i] = fb_dma[i];
+-
+-	inst->vsi->dec.bs_fd = (uint64_t)get_mapped_fd(bs->dmabuf);
+-
+-	inst->vsi->dec.vdec_fb_va = (u64)0;
+-	if (fb != NULL) {
++	ret = vcu_dma_buf_fd(vcu->dev, bs->dmabuf, INT_MAX, &bs_cookie);
++	if (ret < 0)
++		goto err_free_fb_out;
++	inst->vsi->dec.bs_fd = ret;
++
++	inst->vsi->dec.vdec_fb_va = 0;
++	if (fb) {
++		ret = vcu_dec_map_frame(vcu, fb, num_planes, frame_cookies);
++		if (ret) {
++			vcu_dma_buf_fd_put(vcu->dev, &bs_cookie);
++			goto err_free_fb_out;
++		}
+ 		inst->vsi->dec.vdec_fb_va = (u64)(fb->index + 1);
+ 		inst->vsi->dec.index = fb->index;
+-		for (i = 0; i < num_planes; i++) {
+-			inst->vsi->dec.fb_fd[i] =
+-				(uint64_t)get_mapped_fd(fb->fb_base[i].dmabuf);
+-		}
+-		if (fb->dma_general_buf != 0) {
+-			fb->general_buf_fd =
+-				(uint32_t)get_mapped_fd(fb->dma_general_buf);
+-			inst->vsi->general_buf_fd = fb->general_buf_fd;
+-			inst->vsi->general_buf_size = fb->dma_general_buf->size;
+-			inst->vsi->general_buf_dma = fb->dma_general_addr;
+-			mtk_vcodec_debug(inst, "dma_general_buf dma_buf=%p fd=%d dma=%llx size=%lu",
+-			    fb->dma_general_buf, inst->vsi->general_buf_fd,
+-			    inst->vsi->general_buf_dma,
+-			    fb->dma_general_buf->size);
+-		} else {
+-			fb->general_buf_fd = -1;
+-			inst->vsi->general_buf_fd = -1;
+-			inst->vsi->general_buf_size = 0;
+-			mtk_vcodec_debug(inst, "no general buf dmabuf");
+-		}
+-	} else {
+-		if (!inst->ctx->input_driven)
+-			inst->vsi->dec.index = 0xFF;
++	} else if (!inst->ctx->input_driven) {
++		inst->vsi->dec.index = 0xFF;
+ 	}
+ 
+ 	inst->vsi->dec.queued_frame_buf_count =
+@@ -288,24 +269,25 @@
+ 		*src_chg = VDEC_HW_NOT_SUPPORT;
+ 	}
+ 
+-	if (bs->dmabuf != NULL)
+-		close_mapped_fd((unsigned int)inst->vsi->dec.bs_fd);
+-
+-	if (fb != NULL) {
+-		for (i = 0; i < num_planes; i++)
+-			close_mapped_fd((unsigned int)inst->vsi->dec.fb_fd[i]);
+-	}
++	vcu_dma_buf_fd_put(vcu->dev, &bs_cookie);
++	for (i = 0; i < num_planes; i++)
++		vcu_dma_buf_fd_put(vcu->dev, &frame_cookies[i]);
+ 
+ 	if (ret < 0 || ((*src_chg & VDEC_HW_NOT_SUPPORT) != 0U)
+-		|| ((*src_chg & VDEC_NEED_SEQ_HEADER) != 0U))
++		|| ((*src_chg & VDEC_NEED_SEQ_HEADER) != 0U)) {
++		if (fb) {
++			vcu_dma_buf_fd_put(vcu->dev, &fb->vcu_general_cookie);
++			fb->general_buf_fd = -1;
++		}
+ 		goto err_free_fb_out;
++	}
+ 
+ 	inst->ctx->input_driven = inst->vsi->input_driven;
+ 	inst->num_nalu++;
+ 	return ret;
+ 
+ err_free_fb_out:
+-	put_fb_to_free(inst, fb);
++	vdec_put_fb_to_free(inst, fb);
+ 	mtk_vcodec_err(inst, "\n - NALU[%d] err=%d -\n", inst->num_nalu, ret);
+ 	return ret;
+ }
+@@ -499,15 +481,9 @@
+ 		vdec_get_fb(inst, &inst->vsi->list_disp, true, out);
+ 
+ 		pfb = *((struct vdec_fb **)out);
+-		if (pfb != NULL) {
+-			if (pfb->general_buf_fd >= 0) {
+-				mtk_vcodec_debug(inst, "free pfb->general_buf_fd:%d pfb->dma_general_buf %p\n",
+-					pfb->general_buf_fd,
+-					pfb->dma_general_buf);
+-				close_mapped_fd((unsigned int)
+-					pfb->general_buf_fd);
+-				pfb->general_buf_fd = -1;
+-			}
++		if (pfb) {
++			vcu_dma_buf_fd_put(inst->vcu.dev, &pfb->vcu_general_cookie);
++			pfb->general_buf_fd = -1;
+ 		}
+ 		break;
+ 	}
+@@ -522,24 +498,11 @@
+ 		vdec_get_fb(inst, &inst->vsi->list_free, false, out);
+ 
+ 		pfb = *((struct vdec_fb **)out);
+-		if (pfb != NULL) {
+-			for (i = 0; i < pfb->num_planes; i++) {
+-				if (pfb->fb_base[i].buf_fd >= 0) {
+-					mtk_vcodec_debug(inst, "free pfb->fb_base[%d].buf_fd:%llx\n",
+-						i, pfb->fb_base[i].buf_fd);
+-					close_mapped_fd((unsigned int)
+-						pfb->fb_base[i].buf_fd);
+-					pfb->fb_base[i].buf_fd = -1;
+-				}
+-			}
+-			if (pfb->general_buf_fd >= 0) {
+-				mtk_vcodec_debug(inst, "free pfb->general_buf_fd:%d pfb->dma_general_buf %p\n",
+-					pfb->general_buf_fd,
+-					pfb->dma_general_buf);
+-				close_mapped_fd((unsigned int)
+-					pfb->general_buf_fd);
+-				pfb->general_buf_fd = -1;
+-			}
++		if (pfb) {
++			for (i = 0; i < VIDEO_MAX_PLANES; i++)
++				vcu_dma_buf_fd_put(inst->vcu.dev, &pfb->vcu_plane_cookies[i]);
++			vcu_dma_buf_fd_put(inst->vcu.dev, &pfb->vcu_general_cookie);
++			pfb->general_buf_fd = -1;
+ 		}
+ 		break;
+ 	}
+--- a/venc_vcu_if.c
++++ b/venc_vcu_if.c
+@@ -8,6 +8,7 @@
+ #include <media/v4l2-mem2mem.h>
+ #include <uapi/linux/mtk_vcu_controls.h>
+ #include "mtk_vcu.h"
++#include "mtk_vcu_fd.h"
+ #include "venc_vcu_if.h"
+ #include "venc_drv_if.h"
+ #include "mtk_vcodec_intr.h"
+@@ -547,7 +548,11 @@
+ 
+ 	struct venc_ap_ipi_msg_enc out;
+ 	struct venc_vsi *vsi = (struct venc_vsi *)vcu->vsi;
+-	unsigned int i, ret;
++	u64 input_cookies[ARRAY_SIZE(out.input_fd)] = {};
++	u64 meta_cookie = 0;
++	u64 bs_cookie = 0;
++	unsigned int i;
++	int ret;
+ 
+ 	mtk_vcodec_debug(vcu, "bs_mode %d ->", bs_mode);
+ 
+@@ -562,20 +567,29 @@
+ 	out.vcu_inst_addr = vcu->inst_addr;
+ 	out.bs_mode = bs_mode;
+ 	if (frm_buf) {
++		if (frm_buf->num_planes > ARRAY_SIZE(out.input_fd)) {
++			ret = -EINVAL;
++			goto out_put;
++		}
+ 		out.fb_num_planes = frm_buf->num_planes;
+ 		for (i = 0; i < frm_buf->num_planes; i++) {
+ 			out.input_addr[i] =
+ 				frm_buf->fb_addr[i].dma_addr;
+ 			out.input_size[i] =
+ 				frm_buf->fb_addr[i].size;
+-			out.input_fd[i] =
+-				get_mapped_fd(frm_buf->fb_addr[i].dmabuf);
++			ret = vcu_dma_buf_fd(vcu->dev, frm_buf->fb_addr[i].dmabuf,
++					     S16_MAX, &input_cookies[i]);
++			if (ret < 0)
++				goto out_put;
++			out.input_fd[i] = ret;
+ 			out.data_offset[i] =
+ 				frm_buf->fb_addr[i].data_offset;
+ 		}
+ 		if (frm_buf->has_meta) {
+-			vsi->meta_fd =
+-				get_mapped_fd(frm_buf->meta_dma);
++			ret = vcu_dma_buf_fd(vcu->dev, frm_buf->meta_dma, INT_MAX, &meta_cookie);
++			if (ret < 0)
++				goto out_put;
++			vsi->meta_fd = ret;
+ 			vsi->meta_size = sizeof(struct mtk_hdr_dynamic_info);
+ 			vsi->meta_addr = frm_buf->meta_addr;
+ 		} else {
+@@ -598,7 +612,10 @@
+ 	if (bs_buf) {
+ 		out.bs_addr = bs_buf->dma_addr;
+ 		out.bs_size = bs_buf->size;
+-		out.bs_fd = get_mapped_fd(bs_buf->dmabuf);
++		ret = vcu_dma_buf_fd(vcu->dev, bs_buf->dmabuf, S16_MAX, &bs_cookie);
++		if (ret < 0)
++			goto out_put;
++		out.bs_fd = ret;
+ 		mtk_vcodec_debug(vcu, " output (dma:%lx fd:%x)",
+ 			(unsigned long)bs_buf->dmabuf,
+ 			out.bs_fd);
+@@ -612,19 +629,13 @@
+ 	if (ret)
+ 		mtk_vcodec_err(vcu, "AP_IPIMSG_ENC_ENCODE %d fail %d", bs_mode, ret);
+ 
+-	if (frm_buf) {
+-		for (i = 0; i < frm_buf->num_planes; i++) {
+-			if (frm_buf->fb_addr[i].dmabuf != NULL)
+-				close_mapped_fd(out.input_fd[i]);
+-		}
+-		if (frm_buf->has_meta) {
+-			close_mapped_fd(vsi->meta_fd);
+-			dma_buf_put(frm_buf->meta_dma);
+-		}
+-	}
+-
+-	if (bs_buf && bs_buf->dmabuf != NULL)
+-		close_mapped_fd(out.bs_fd);
++out_put:
++	for (i = 0; i < ARRAY_SIZE(input_cookies); i++)
++		vcu_dma_buf_fd_put(vcu->dev, &input_cookies[i]);
++	vcu_dma_buf_fd_put(vcu->dev, &bs_cookie);
++	vcu_dma_buf_fd_put(vcu->dev, &meta_cookie);
++	if (frm_buf && frm_buf->has_meta)
++		dma_buf_put(frm_buf->meta_dma);
+ 
+ 	mtk_vcodec_debug(vcu, "bs_mode %d size %d key_frm %d ret %d<-",
+ 		bs_mode, vcu->bs_size, vcu->is_key_frm, ret);
