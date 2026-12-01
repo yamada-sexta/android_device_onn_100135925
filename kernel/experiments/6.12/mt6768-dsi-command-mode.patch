@@ -1,0 +1,13 @@
+--- a/drivers/gpu/drm/mediatek/mtk_dsi.c
++++ b/drivers/gpu/drm/mediatek/mtk_dsi.c
+@@ -723,7 +723,10 @@
+ 
+ 	/* LK can leave DSI running with pending interrupt status. */
+ 	writel(0, dsi->regs + DSI_INTEN);
++	mtk_dsi_stop(dsi);
+ 	mtk_dsi_reset_engine(dsi);
++	/* Panel prepare starts in command mode even if LK used video mode. */
++	mtk_dsi_set_cmd_mode(dsi);
+ 	writel(0, dsi->regs + DSI_INTSTA);
+ 	mtk_dsi_phy_timconfig(dsi);
+ 
