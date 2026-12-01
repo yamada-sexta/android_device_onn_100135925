@@ -1,0 +1,76 @@
+--- a/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/cmdq/mailbox/cmdq-util.c
++++ b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/cmdq/mailbox/cmdq-util.c
+@@ -11,7 +11,7 @@
+ #include <linux/dma-mapping.h>
+ #include <linux/sched/clock.h>
+ #include <linux/soc/mediatek/mtk-cmdq-ext.h>
+-#include <linux/soc/mediatek/mtk_sip_svc.h>
++#include <mtk_sip_svc.h>
+ #include <linux/arm-smccc.h>
+ #include <linux/proc_fs.h>
+ #include "linux/seq_file.h"
+--- a/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/cmdq/mailbox/mtk-cmdq-mailbox-ext.c
++++ b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/cmdq/mailbox/mtk-cmdq-mailbox-ext.c
+@@ -26,7 +26,7 @@
+ #include <linux/suspend.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/pm_domain.h>
+-#include <linux/soc/mediatek/mtk_sip_svc.h>
++#include <mtk_sip_svc.h>
+ #include <linux/arm-smccc.h>
+ #if IS_ENABLED(CONFIG_VHOST_CMDQ)
+ #include <linux/libnvdimm.h>
+@@ -2672,7 +2672,8 @@
+ /* if pc match end and irq flag on, dump irq status */
+ 	if (curr_pa == end_pa && irq) {
+ 		cmdq_util_msg("gic dump not support irq id:%u\n", cmdq->irq[mtk_cmdq]);
+-		mt_irq_dump_status(cmdq->irq[mtk_cmdq]);
++		if (IS_REACHABLE(CONFIG_MTK_IRQ_DBG))
++			mt_irq_dump_status(cmdq->irq[mtk_cmdq]);
+ 	}
+ 
+ 	if (inst_out)
+@@ -3333,7 +3334,7 @@
+ 		va[cmdq->tokens[i] * 2] = 0x80010000;
+ }
+ 
+-int cmdq_iommu_fault_callback(int port, dma_addr_t mva, void *cb_data)
++int __maybe_unused cmdq_iommu_fault_callback(int port, dma_addr_t mva, void *cb_data)
+ {
+ 	struct cmdq *cmdq = (struct cmdq *)cb_data;
+ 	struct iommu_domain *domain = iommu_get_domain_for_dev(
+@@ -3468,7 +3469,7 @@
+ 	u32 hwid;
+ #ifndef CMDQ_SKIP_BY_CMDQ_BUILT
+ 	struct of_phandle_args args;
+-#if !IS_ENABLED(CONFIG_VIRTIO_CMDQ)
++#if IS_REACHABLE(CONFIG_DEVICE_MODULES_MTK_IOMMU) && !IS_ENABLED(CONFIG_VIRTIO_CMDQ)
+ 	int port;
+ #endif
+ #endif
+@@ -3785,7 +3786,7 @@
+ 	cmdq_msg("%s smmu_v3_enable:%d sid:%x axid:%x tbu:%x",
+ 		__func__, cmdq->smmu_v3_enabled, cmdq->sid, cmdq->axid, cmdq->tbu);
+ #ifndef CMDQ_SKIP_BY_CMDQ_BUILT
+-#if !IS_ENABLED(CONFIG_VIRTIO_CMDQ)
++#if IS_REACHABLE(CONFIG_DEVICE_MODULES_MTK_IOMMU) && !IS_ENABLED(CONFIG_VIRTIO_CMDQ)
+ 	if (!of_parse_phandle_with_args(
+ 		dev->of_node, "iommus", "#iommu-cells", 0, &args)) {
+ 		mtk_iommu_register_fault_callback(
+@@ -3882,11 +3883,14 @@
+ 
+ static __init int cmdq_drv_init(void)
+ {
+-	u32 err = 0;
++	int err;
+ 
+ 	cmdq_msg("%s enter", __func__);
+ 
+-	cmdq_util_init();
++	err = cmdq_util_init();
++	if (err)
++		return err;
++
+ 	err = platform_driver_register(&cmdq_drv);
+ 	if (err) {
+ 		cmdq_err("platform driver register failed:%d", err);

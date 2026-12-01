@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+
+&gce_mbox {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 170 IRQ_TYPE_LEVEL_LOW>;
+};
+
+/ {
+	cmdq-config {
+		gce-core-num = <1>;
+		cmdq-first-err-disable = <0>;
+	};
+};
