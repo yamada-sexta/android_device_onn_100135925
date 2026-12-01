@@ -1,0 +1,61 @@
+diff --git a/Kbuild b/Kbuild
+index 464b34a08..b8e3e9075 100644
+--- a/Kbuild
++++ b/Kbuild
+@@ -97,3 +97,6 @@ obj-$(CONFIG_SAMPLES)	+= samples/
+ obj-$(CONFIG_NET)	+= net/
+ obj-y			+= virt/
+ obj-y			+= $(ARCH_DRIVERS)
++
++# Use MediaTek's built-in device-module rules for the t402aa experiment.
++obj-$(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN) += t402aa-device-modules/
+diff --git a/drivers/clk/Kconfig b/drivers/clk/Kconfig
+index 0fe07a594..9ea8f5dc1 100644
+--- a/drivers/clk/Kconfig
++++ b/drivers/clk/Kconfig
+@@ -483,7 +483,10 @@ source "drivers/clk/imgtec/Kconfig"
+ source "drivers/clk/imx/Kconfig"
+ source "drivers/clk/ingenic/Kconfig"
+ source "drivers/clk/keystone/Kconfig"
++# The MT6768 built-in BSP uses a different MediaTek provider ABI.
++if !DEVICE_MODULES_ALLOW_BUILTIN
+ source "drivers/clk/mediatek/Kconfig"
++endif
+ source "drivers/clk/meson/Kconfig"
+ source "drivers/clk/mstar/Kconfig"
+ source "drivers/clk/microchip/Kconfig"
+diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
+index 1ac26fc2e..44d685640 100644
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -1389,3 +1389,5 @@ config TOUCHSCREEN_HIMAX_HX83112B
+ 	  module will be called himax_hx83112b.
+ 
+ endif
++
++source "drivers/input/touchscreen/jadard/Kconfig"
+diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
+index 82bc837ca..e26251e64 100644
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -117,3 +117,5 @@ obj-$(CONFIG_TOUCHSCREEN_IQS5XX)	+= iqs5xx.o
+ obj-$(CONFIG_TOUCHSCREEN_IQS7211)	+= iqs7211.o
+ obj-$(CONFIG_TOUCHSCREEN_ZINITIX)	+= zinitix.o
+ obj-$(CONFIG_TOUCHSCREEN_HIMAX_HX83112B)	+= himax_hx83112b.o
++
++obj-$(CONFIG_TOUCHSCREEN_JADARD_CHIPSET) += jadard/
+diff --git a/drivers/pinctrl/Kconfig b/drivers/pinctrl/Kconfig
+index e05174e5e..b8b54ade4 100644
+--- a/drivers/pinctrl/Kconfig
++++ b/drivers/pinctrl/Kconfig
+@@ -595,7 +595,10 @@ source "drivers/pinctrl/berlin/Kconfig"
+ source "drivers/pinctrl/cirrus/Kconfig"
+ source "drivers/pinctrl/freescale/Kconfig"
+ source "drivers/pinctrl/intel/Kconfig"
++# The MT6768 built-in BSP uses a different MediaTek provider ABI.
++if !DEVICE_MODULES_ALLOW_BUILTIN
+ source "drivers/pinctrl/mediatek/Kconfig"
++endif
+ source "drivers/pinctrl/meson/Kconfig"
+ source "drivers/pinctrl/mvebu/Kconfig"
+ source "drivers/pinctrl/nomadik/Kconfig"

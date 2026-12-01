@@ -1,0 +1,265 @@
+diff --git a/kernel/kernel_device_modules-6.12/Kbuild b/kernel/kernel_device_modules-6.12/Kbuild
+index 473b63a3..8569daf1 100755
+--- a/kernel/kernel_device_modules-6.12/Kbuild
++++ b/kernel/kernel_device_modules-6.12/Kbuild
+@@ -91,3 +91,7 @@ obj-y += drivers/media/virtio/
+ obj-y += drivers/video/backlight/
+ 
+ endif
++
++ifeq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
++include $(src)/Makefile.t402aa
++endif
+diff --git a/kernel/kernel_device_modules-6.12/Makefile.t402aa b/kernel/kernel_device_modules-6.12/Makefile.t402aa
+new file mode 100644
+index 00000000..29959217
+--- /dev/null
++++ b/kernel/kernel_device_modules-6.12/Makefile.t402aa
+@@ -0,0 +1,14 @@
++# SPDX-License-Identifier: GPL-2.0
++LINUXINCLUDE := $(DEVCIE_MODULES_INCLUDE) $(LINUXINCLUDE)
++subdir-ccflags-y += -I$(src)/include -I$(src)/include/uapi
++
++obj-y += drivers/mfd/
++obj-y += drivers/clk/mediatek/
++obj-y += drivers/soc/mediatek/
++obj-y += drivers/regulator/
++obj-y += drivers/pinctrl/mediatek/
++obj-y += drivers/i2c/busses/
++obj-y += drivers/misc/mediatek/boot_common/
++obj-y += drivers/mmc/host/
++obj-y += drivers/tee/
++obj-$(CONFIG_MTK_ENABLE_GENIEZONE) += drivers/misc/mediatek/geniezone/
+diff --git a/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/Makefile b/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/Makefile
+index 8c996f45..7c395003 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/Makefile
++++ b/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/Makefile
+@@ -402,3 +402,9 @@ endif
+ #clk-dbg-mt6899-$(CONFIG_COMMON_CLK_MT6899) += clkdbg-mt6899.o
+ #endif
+ #endif
++
++ifeq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
++obj-$(CONFIG_DEVICE_MODULES_COMMON_CLK_MEDIATEK) += clk-mtk.o clk-pll.o clk-gate.o clk-mux.o
++obj-$(CONFIG_DEVICE_MODULES_COMMON_CLK_MEDIATEK) += clkchk.o clk-fmeter.o mtk-pd-chk.o clkdbg.o
++ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/include
++endif
+diff --git a/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/clk-mt6768-pg.c b/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/clk-mt6768-pg.c
+index 9f1b8480..857be152 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/clk-mt6768-pg.c
++++ b/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/clk-mt6768-pg.c
+@@ -567,7 +567,7 @@ LIST_HEAD(pgcb_list);
+ 
+ static struct provider_clk *__clk_pg_lookup_pvdck(const char *name)
+ {
+-	struct provider_clk *pvdck = get_all_provider_clks();
++	struct provider_clk *pvdck = get_all_provider_clks(true);
+ 
+ 	for (; pvdck->ck != NULL; pvdck++) {
+ 		if (!strcmp(pvdck->ck_name, name))
+diff --git a/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/clk-mt6768-pg.h b/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/clk-mt6768-pg.h
+index 720c7a5e..8d9c8a57 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/clk-mt6768-pg.h
++++ b/kernel/kernel_device_modules-6.12/drivers/clk/mediatek/clk-mt6768-pg.h
+@@ -49,7 +49,6 @@ extern void mm_clk_restore(void);
+ extern void mfg_sts_check(void);
+ extern void ven_clk_check(void);
+ extern unsigned int mt_get_ckgen_freq(unsigned int ID);
+-extern struct provider_clk *get_all_provider_clks(void);
+ /*extern void aee_sram_printk(const char *fmt, ...);*/
+ /*ram console api*/
+ #if IS_ENABLED(CONFIG_MTK_AEE_IPANIC)
+diff --git a/kernel/kernel_device_modules-6.12/drivers/i2c/busses/Makefile b/kernel/kernel_device_modules-6.12/drivers/i2c/busses/Makefile
+index 3e3f40fb..5043c46a 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/i2c/busses/Makefile
++++ b/kernel/kernel_device_modules-6.12/drivers/i2c/busses/Makefile
+@@ -3,4 +3,4 @@
+ # Makefile for the i2c bus drivers.
+ #
+ 
+-#obj-$(CONFIG_DEVICE_MODULES_I2C_MT65XX)	+= i2c-mt65xx.o
++obj-$(CONFIG_DEVICE_MODULES_I2C_MT65XX)	+= i2c-mt65xx.o
+diff --git a/kernel/kernel_device_modules-6.12/drivers/mfd/Makefile b/kernel/kernel_device_modules-6.12/drivers/mfd/Makefile
+index fe794d61..206a42cc 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/mfd/Makefile
++++ b/kernel/kernel_device_modules-6.12/drivers/mfd/Makefile
+@@ -6,3 +6,7 @@ obj-$(CONFIG_MFD_MTK_SPMI_PMIC)	+= hyp-mtk-spmi-pmic.o
+ endif
+ 
+ obj-$(CONFIG_REGULATOR_MT6362)	+= mt6362-core.o
++
++ifeq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
++obj-$(CONFIG_DEVICE_MODULES_MFD_MT6397) += mt6397-core.o mt6397-irq.o mt6358-irq.o
++endif
+diff --git a/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/boot_common/Makefile b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/boot_common/Makefile
+new file mode 100644
+index 00000000..0e9ec993
+--- /dev/null
++++ b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/boot_common/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0
++ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/include
++obj-y += mtk_boot_common.o
+diff --git a/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/include/mt-plat/dvfsrc-exp.h b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/include/mt-plat/dvfsrc-exp.h
+index 190ed652..a9e8b37a 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/include/mt-plat/dvfsrc-exp.h
++++ b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/include/mt-plat/dvfsrc-exp.h
+@@ -40,9 +40,9 @@ static inline int mtk_dvfsrc_query_opp_info(u32 id)
+ { return 0; }
+ static inline int mtk_dvfsrc_vcore_uv_table(u32 opp)
+ { return 0; }
+-static inline mtk_dvfsrc_thernal_notify(u32 state)
++static inline void mtk_dvfsrc_thernal_notify(u32 state)
+ {}
+-static inline register_apudvfs_debug_force_vcore_notify(int (*handler)(u32 vcore_opp))
++static inline void register_apudvfs_debug_force_vcore_notify(int (*handler)(u32 vcore_opp))
+ {}
+ #endif /* CONFIG_MTK_DVFSRC_HELPER */
+ 
+diff --git a/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/vow/Kconfig b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/vow/Kconfig
+index f10de220..1b565bc3 100755
+--- a/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/vow/Kconfig
++++ b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/vow/Kconfig
+@@ -68,7 +68,6 @@ config MTK_VOW_DSP_VERSION
+ 	  with MTK_VOW_SUPPORT.
+ 
+ # Add for oplus vow monitor
+-source "$(KCONFIG_EXT_PREFIX)drivers/soc/oplus/oplus_vow_monitor/Kconfig"
+ 
+ # Add for oplus vow custom payload
+ config OPLUS_FEATURE_VOW_CUSTOM_PAYLOAD
+diff --git a/kernel/kernel_device_modules-6.12/drivers/mmc/host/Makefile b/kernel/kernel_device_modules-6.12/drivers/mmc/host/Makefile
+index 6df1430e..c6ef80ad 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/mmc/host/Makefile
++++ b/kernel/kernel_device_modules-6.12/drivers/mmc/host/Makefile
+@@ -12,12 +12,12 @@ ccflags-y += -I$(srctree)/drivers/mmc/host/
+ ccflags-y += -I$(srctree)/include/ufs/
+ 
+ #obj-$(CONFIG_DEVICE_MODULES_MMC_MTK)			+= mtk-sd.o
+-#obj-$(CONFIG_DEVICE_MODULES_MMC_MTK_PRO)		+= mtk-mmc.o
+-#obj-$(CONFIG_DEVICE_MODULES_MMC_DEBUG)			+= mtk-mmc-dbg.o
++obj-$(CONFIG_DEVICE_MODULES_MMC_MTK_PRO)		+= mtk-mmc.o
++obj-$(CONFIG_DEVICE_MODULES_MMC_DEBUG)			+= mtk-mmc-dbg.o
+ #obj-$(CONFIG_DEVICE_MODULES_MMC_MTK_MMC_WP)		+= mtk-mmc-wp.o
+-#obj-$(CONFIG_DEVICE_MODULES_MMC_CQHCI)			+= cqhci.o
+-#cqhci-y					+= cqhci-core.o
+-#cqhci-$(CONFIG_MMC_CRYPTO)		+= cqhci-crypto.o
++obj-$(CONFIG_DEVICE_MODULES_MMC_CQHCI)			+= cqhci.o
++cqhci-y					+= cqhci-core.o
++cqhci-$(CONFIG_MMC_CRYPTO)		+= cqhci-crypto.o
+ obj-$(CONFIG_DEVICE_MODULES_MMC_MTK_SW_CQHCI)		+= mtk-mmc-swcqhci.o
+ mtk-mmc-swcqhci-y			+= mtk-mmc-swcqhci-core.o
+ mtk-mmc-swcqhci-$(CONFIG_MMC_CRYPTO)	+= mtk-mmc-swcqhci-crypto.o
+diff --git a/kernel/kernel_device_modules-6.12/drivers/regulator/Makefile b/kernel/kernel_device_modules-6.12/drivers/regulator/Makefile
+index 20bc9515..7bede79a 100755
+--- a/kernel/kernel_device_modules-6.12/drivers/regulator/Makefile
++++ b/kernel/kernel_device_modules-6.12/drivers/regulator/Makefile
+@@ -12,3 +12,8 @@ obj-$(CONFIG_REGULATOR_MT6362) += mt6362-regulator.o
+ #obj-$(CONFIG_REGULATOR_MTK_VMM_ISP71) += mtk-vmm-isp71-regulator.o
+ 
+ ccflags-$(CONFIG_REGULATOR_DEBUG) += -DDEBUG
++
++ifeq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
++obj-$(CONFIG_DEVICE_MODULES_REGULATOR_MT6358) += mt6358-regulator.o
++obj-$(CONFIG_DEVICE_MODULES_REGULATOR_MTK_DVFSRC) += mtk-dvfsrc-regulator.o
++endif
+diff --git a/kernel/kernel_device_modules-6.12/drivers/soc/mediatek/Makefile b/kernel/kernel_device_modules-6.12/drivers/soc/mediatek/Makefile
+index 02337ec8..67788b49 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/soc/mediatek/Makefile
++++ b/kernel/kernel_device_modules-6.12/drivers/soc/mediatek/Makefile
+@@ -23,3 +23,9 @@ obj-$(CONFIG_DEVICE_MODULES_MTK_DEVAPC) += devapc/
+ # obj-$(CONFIG_MTK_DEVMPU) += devmpu/
+ obj-$(CONFIG_MTK_MMDVFS) += mmdvfs/
+ obj-$(CONFIG_DEVICE_MODULES_MTK_MMSYS_MUTEX) += mtk-mutex.o
++
++ifeq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
++obj-$(CONFIG_DEVICE_MODULES_MTK_PMIC_WRAP) += mtk-pmic-wrap.o
++obj-$(CONFIG_MTK_DVFSRC) += mtk-dvfsrc.o
++CFLAGS_mtk-pmic-wrap.o += -I$(src)/include -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/include/mt-plat
++endif
+diff --git a/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/client.c b/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/client.c
+index 040e99c4..d535ef76 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/client.c
++++ b/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/client.c
+@@ -171,7 +171,7 @@ static int cbuf_map(struct vm_area_struct *vmarea, uintptr_t addr, u32 len,
+ 		return ret;
+ 	}
+ 
+-	vmarea->vm_flags |= VM_IO;
++	vm_flags_set(vmarea, VM_IO);
+ 	ret = remap_pfn_range(vmarea, vmarea->vm_start,
+ 			      page_to_pfn(virt_to_page(addr)),
+ 			      vmarea->vm_end - vmarea->vm_start,
+@@ -408,7 +408,7 @@ struct tee_client *client_create(bool is_from_kernel, const char *vm_id)
+ 	mutex_init(&client->cwsm_release_lock);
+ 	INIT_LIST_HEAD(&client->cwsms);
+ 	INIT_LIST_HEAD(&client->operations);
+-	strlcpy(client->vm_id, vm_id, sizeof(client->vm_id));
++	strscpy(client->vm_id, vm_id, sizeof(client->vm_id));
+ 	/* Add client to list of clients */
+ 	mutex_lock(&client_ctx.clients_lock);
+ 	list_add_tail(&client->list, &client_ctx.clients);
+@@ -1155,7 +1155,7 @@ int client_cbuf_create(struct tee_client *client, u32 len, uintptr_t *addr,
+ 	}
+ 
+ 	order = get_order(len);
+-	if (order > MAX_ORDER) {
++	if (order > MAX_PAGE_ORDER) {
+ 		ret = -ENOMEM;
+ 		mc_dev_err(ret, "Buffer size too large");
+ 		return ret;
+diff --git a/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/mcp.c b/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/mcp.c
+index 03d2ace1..be899c26 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/mcp.c
++++ b/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/mcp.c
+@@ -244,7 +244,7 @@ int mcp_wait(struct mcp_session *session, s32 timeout)
+ 	mutex_unlock(&session->notif_wait_lock);
+ 	if (ret) {
+ #ifdef CONFIG_FREEZER
+-		if (ret == -ERESTARTSYS && system_freezing_cnt.counter == 1)
++		if (ret == -ERESTARTSYS && static_branch_unlikely(&freezer_active))
+ 			mc_dev_devel("freezing session %x", session->sid);
+ 		else
+ #endif
+diff --git a/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/mmu.c b/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/mmu.c
+index d7736738..304d17f5 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/mmu.c
++++ b/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/mmu.c
+@@ -76,7 +76,7 @@ static inline long gup_local(struct mm_struct *mm, uintptr_t start,
+ 	if (write)
+ 		gup_flags |= FOLL_WRITE;
+ 
+-	return get_user_pages(start, nr_pages, gup_flags, pages, NULL);
++	return get_user_pages(start, nr_pages, gup_flags, pages);
+ }
+ 
+ static inline long gup_local_repeat(struct mm_struct *mm, uintptr_t start,
+diff --git a/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/nq.c b/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/nq.c
+index 6b0af6ad..7ce14e0a 100644
+--- a/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/nq.c
++++ b/kernel/kernel_device_modules-6.12/drivers/tee/gud/500/MobiCoreDriver/nq.c
+@@ -218,10 +218,10 @@ static inline bool nq_notifications_flush(void)
+ 
+ static inline void nq_update_time(void)
+ {
+-	struct timespec tm1, tm2;
++	struct timespec64 tm1, tm2;
+ 
+-	getnstimeofday(&tm1);
+-	getrawmonotonic(&tm2);
++	ktime_get_real_ts64(&tm1);
++	ktime_get_raw_ts64(&tm2);
+ 	mutex_lock(&l_ctx.mcp_time_mutex);
+ 	l_ctx.time->wall_clock_seconds = tm1.tv_sec;
+ 	l_ctx.time->wall_clock_nsec    = tm1.tv_nsec;
+diff --git a/kernel/kernel_device_modules-6.12/sound/soc/codecs/Kconfig b/kernel/kernel_device_modules-6.12/sound/soc/codecs/Kconfig
+index 97af0659..70df87ab 100755
+--- a/kernel/kernel_device_modules-6.12/sound/soc/codecs/Kconfig
++++ b/kernel/kernel_device_modules-6.12/sound/soc/codecs/Kconfig
+@@ -235,6 +235,5 @@ config SND_SOC_HFDA80X
+ 	  It would be set to yes if device with HFDA801/HFDA803 on it.
+ 
+ # Add for oplus vow monitor
+-source "$(KCONFIG_EXT_PREFIX)drivers/soc/oplus/oplus_vow_monitor/Kconfig"
+ 
+ endmenu

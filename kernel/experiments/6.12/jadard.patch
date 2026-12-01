@@ -1,0 +1,551 @@
+--- a/drivers/input/touchscreen/jadard/jadard_common.c
++++ b/drivers/input/touchscreen/jadard/jadard_common.c
+@@ -1874,18 +1874,10 @@
+     return len;
+ }
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_SMWP_ops = {
+-    .read = jadard_SMWP_read,
+-    .write = jadard_SMWP_write,
+-};
+-#else
+-static struct file_operations jadard_proc_SMWP_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_SMWP_read,
+-    .write = jadard_SMWP_write,
++static const struct proc_ops jadard_proc_SMWP_ops = {
++    .proc_read = jadard_SMWP_read,
++    .proc_write = jadard_SMWP_write,
+ };
+-#endif
+ 
+ static ssize_t jadard_GESTURE_read(struct file *file, char *buf,
+                                   size_t len, loff_t *pos)
+@@ -1954,18 +1946,10 @@
+     return len;
+ }
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_Gesture_ops = {
+-    .read = jadard_GESTURE_read,
+-    .write = jadard_GESTURE_write,
+-};
+-#else
+-static struct file_operations jadard_proc_Gesture_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_GESTURE_read,
+-    .write = jadard_GESTURE_write,
++static const struct proc_ops jadard_proc_Gesture_ops = {
++    .proc_read = jadard_GESTURE_read,
++    .proc_write = jadard_GESTURE_write,
+ };
+-#endif
+ 
+ #ifdef JD_SYS_CLASS_SMWP_EN
+ /*
+@@ -2130,40 +2114,20 @@
+     return ret;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_sorting_test_ops = {
+-    .read = jadard_sorting_test_read,
++static const struct proc_ops jadard_proc_sorting_test_ops = {
++    .proc_read = jadard_sorting_test_read,
+ };
+ 
+ #if defined(JD_OPPO_FUNC)
+-static struct file_operations jadard_proc_baseline_test_ops = {
+-    .read = jadard_sorting_test_read,
++static const struct proc_ops jadard_proc_baseline_test_ops = {
++    .proc_read = jadard_sorting_test_read,
+ };
+ 
+ 
+-static struct file_operations jadard_proc_black_test_ops = {
+-    .read = jadard_sorting_test_read,
++static const struct proc_ops jadard_proc_black_test_ops = {
++    .proc_read = jadard_sorting_test_read,
+ };
+ #endif
+-#else
+-static struct file_operations jadard_proc_sorting_test_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_sorting_test_read,
+-};
+-
+-#if defined(JD_OPPO_FUNC)
+-static struct file_operations jadard_proc_baseline_test_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_sorting_test_read,
+-};
+-
+-
+-static struct file_operations jadard_proc_black_test_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_sorting_test_read,
+-};
+-#endif
+-#endif
+ 
+ extern void jadard_sorting_init(void);
+ #endif
+@@ -2226,19 +2190,11 @@
+     return len;
+ }
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_high_sensitivity_ops = {
+-    .read = jadard_high_sensitivity_read,
+-    .write = jadard_high_sensitivity_write,
+-};
+-#else
+-static struct file_operations jadard_proc_high_sensitivity_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_high_sensitivity_read,
+-    .write = jadard_high_sensitivity_write,
++static const struct proc_ops jadard_proc_high_sensitivity_ops = {
++    .proc_read = jadard_high_sensitivity_read,
++    .proc_write = jadard_high_sensitivity_write,
+ };
+ #endif
+-#endif
+ 
+ #ifdef JD_ROTATE_BORDER
+ static ssize_t jadard_rotate_border_read(struct file *file, char *buf,
+@@ -2312,19 +2268,11 @@
+     return len;
+ }
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_rotate_border_ops = {
+-    .read = jadard_rotate_border_read,
+-    .write = jadard_rotate_border_write,
+-};
+-#else
+-static struct file_operations jadard_proc_rotate_border_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_rotate_border_read,
+-    .write = jadard_rotate_border_write,
++static const struct proc_ops jadard_proc_rotate_border_ops = {
++    .proc_read = jadard_rotate_border_read,
++    .proc_write = jadard_rotate_border_write,
+ };
+ #endif
+-#endif
+ 
+ #ifdef JD_EARPHONE_DETECT
+ static ssize_t jadard_earphone_read(struct file *file, char *buf,
+@@ -2393,19 +2341,11 @@
+ 	return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_earphone_ops = {
+-    .read = jadard_earphone_read,
+-    .write = jadard_earphone_write,
+-};
+-#else
+-static struct file_operations jadard_proc_earphone_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_earphone_read,
+-    .write = jadard_earphone_write,
++static const struct proc_ops jadard_proc_earphone_ops = {
++    .proc_read = jadard_earphone_read,
++    .proc_write = jadard_earphone_write,
+ };
+ #endif
+-#endif
+ 
+ #if (JD_PROXIMITY_MODE != JD_PROXIMITY_DISABLE)
+ static ssize_t jadard_proximity_read(struct file *file, char *buf,
+@@ -2465,18 +2405,10 @@
+     return len;
+ }
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_proximity_ops = {
+-    .read = jadard_proximity_read,
+-    .write = jadard_proximity_write,
+-};
+-#else
+-static struct file_operations jadard_proc_proximity_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_proximity_read,
+-    .write = jadard_proximity_write,
++static const struct proc_ops jadard_proc_proximity_ops = {
++    .proc_read = jadard_proximity_read,
++    .proc_write = jadard_proximity_write,
+ };
+-#endif
+ 
+ #ifdef JD_SYS_CLASS_PSENSOR_EN
+ /*
+--- a/drivers/input/touchscreen/jadard/jadard_common.h
++++ b/drivers/input/touchscreen/jadard/jadard_common.h
+@@ -198,7 +198,7 @@
+  * SPRD Platform DRM: JD_CONFIG_SPRD_DRM
+  * System Node: JD_CONFIG_NODE
+  */
+-#define JD_CONFIG_FB
++/* Use the I2C device's system PM callbacks until a panel driver is ported. */
+ /* #define JD_CONFIG_DRM */
+ /* #define JD_CONFIG_DRM_MSM */
+ /* #define JD_CONFIG_DRM_MTK_V2 */
+--- a/drivers/input/touchscreen/jadard/jadard_debug.c
++++ b/drivers/input/touchscreen/jadard/jadard_debug.c
+@@ -147,18 +147,10 @@
+     return len;
+ }
+ 
+-#if 1// LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_debug_level_ops = {
+-    .read = jadard_debug_level_read,
+-    .write = jadard_debug_level_write,
++static const struct proc_ops jadard_proc_debug_level_ops = {
++    .proc_read = jadard_debug_level_read,
++    .proc_write = jadard_debug_level_write,
+ };
+-#else
+-static struct file_operations jadard_proc_debug_level_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_debug_level_read,
+-    .write = jadard_debug_level_write,
+-};
+-#endif
+ 
+ static ssize_t jadard_fw_package_read(struct file *file, char *buf,
+                                         size_t len, loff_t *pos)
+@@ -246,18 +238,10 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_fw_package_ops = {
+-    .read = jadard_fw_package_read,
+-    .write = jadard_fw_package_write,
++static const struct proc_ops jadard_proc_fw_package_ops = {
++    .proc_read = jadard_fw_package_read,
++    .proc_write = jadard_fw_package_write,
+ };
+-#else
+-static struct file_operations jadard_proc_fw_package_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_fw_package_read,
+-    .write = jadard_fw_package_write,
+-};
+-#endif
+ 
+ static ssize_t jadard_reset_write(struct file *file, const char *buf,
+                                     size_t len, loff_t *pos)
+@@ -294,16 +278,9 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_reset_ops = {
+-    .write = jadard_reset_write,
++static const struct proc_ops jadard_proc_reset_ops = {
++    .proc_write = jadard_reset_write,
+ };
+-#else
+-static struct file_operations jadard_proc_reset_ops = {
+-    .owner = THIS_MODULE,
+-    .write = jadard_reset_write,
+-};
+-#endif
+ 
+ static ssize_t jadard_attn_read(struct file *file, char *buf,
+                                 size_t len, loff_t *pos)
+@@ -339,16 +316,9 @@
+     return ret;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_attn_ops = {
+-    .read = jadard_attn_read,
+-};
+-#else
+-static struct file_operations jadard_proc_attn_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_attn_read,
++static const struct proc_ops jadard_proc_attn_ops = {
++    .proc_read = jadard_attn_read,
+ };
+-#endif
+ 
+ static ssize_t jadard_int_en_read(struct file *file, char *buf,
+                                     size_t len, loff_t *pos)
+@@ -410,18 +380,10 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_int_en_ops = {
+-    .read = jadard_int_en_read,
+-    .write = jadard_int_en_write,
+-};
+-#else
+-static struct file_operations jadard_proc_int_en_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_int_en_read,
+-    .write = jadard_int_en_write,
++static const struct proc_ops jadard_proc_int_en_ops = {
++    .proc_read = jadard_int_en_read,
++    .proc_write = jadard_int_en_write,
+ };
+-#endif
+ 
+ static void jadard_diag_arrange_print(struct seq_file *s, bool transpose, int i, int j,
+                                     struct jadard_diag_mutual_data *dump)
+@@ -1004,23 +966,12 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_diag_ops = {
+-    .owner = THIS_MODULE,
+-	.open = jadard_diag_proc_open,
+-    .read = seq_read,
+-    .release = seq_release,
+-    .write = jadard_diag_write,
+-};
+-#else
+-static struct file_operations jadard_proc_diag_ops = {
+-    .owner = THIS_MODULE,
+-    .open = jadard_diag_proc_open,
+-    .read = seq_read,
+-    .release = seq_release,
+-    .write = jadard_diag_write,
++static const struct proc_ops jadard_proc_diag_ops = {
++	.proc_open = jadard_diag_proc_open,
++    .proc_read = seq_read,
++    .proc_release = seq_release,
++    .proc_write = jadard_diag_write,
+ };
+-#endif
+ 
+ static ssize_t jadard_diag_arrange_read(struct file *file, char *buf,
+                                     size_t len, loff_t *pos)
+@@ -1087,18 +1038,10 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_diag_arrange_ops = {
+-    .read = jadard_diag_arrange_read,
+-    .write = jadard_diag_arrange_write,
++static const struct proc_ops jadard_proc_diag_arrange_ops = {
++    .proc_read = jadard_diag_arrange_read,
++    .proc_write = jadard_diag_arrange_write,
+ };
+-#else
+-static struct file_operations jadard_proc_diag_arrange_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_diag_arrange_read,
+-    .write = jadard_diag_arrange_write,
+-};
+-#endif
+ 
+ static void *jadard_diag_apk_seq_start(struct seq_file *s, loff_t *pos)
+ {
+@@ -1236,23 +1179,12 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_diag_apk_ops = {
+-    .owner = THIS_MODULE,
+-	.open = jadard_diag_apk_proc_open,
+-    .read = seq_read,
+-    .release = seq_release,
+-    .write = jadard_diag_apk_write,
++static const struct proc_ops jadard_proc_diag_apk_ops = {
++	.proc_open = jadard_diag_apk_proc_open,
++    .proc_read = seq_read,
++    .proc_release = seq_release,
++    .proc_write = jadard_diag_apk_write,
+ };
+-#else
+-static struct file_operations jadard_proc_diag_apk_ops = {
+-    .owner = THIS_MODULE,
+-    .open = jadard_diag_apk_proc_open,
+-    .read = seq_read,
+-    .release = seq_release,
+-    .write = jadard_diag_apk_write,
+-};
+-#endif
+ 
+ static void *jadard_buf_rd_seq_start(struct seq_file *s, loff_t *pos)
+ {
+@@ -1386,23 +1318,12 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_buf_rd_ops = {
+-    .owner = THIS_MODULE,
+-	.open = jadard_buf_rd_proc_open,
+-    .read = seq_read,
+-    .release = seq_release,
+-    .write = jadard_buf_rd_write,
++static const struct proc_ops jadard_proc_buf_rd_ops = {
++	.proc_open = jadard_buf_rd_proc_open,
++    .proc_read = seq_read,
++    .proc_release = seq_release,
++    .proc_write = jadard_buf_rd_write,
+ };
+-#else
+-static struct file_operations jadard_proc_buf_rd_ops = {
+-    .owner = THIS_MODULE,
+-    .open = jadard_buf_rd_proc_open,
+-    .read = seq_read,
+-    .release = seq_release,
+-    .write = jadard_buf_rd_write,
+-};
+-#endif
+ 
+ static ssize_t jadard_proc_fw_dump_read(struct file *file, char *buf,
+                                         size_t len, loff_t *pos)
+@@ -1542,18 +1463,10 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_fw_dump_ops = {
+-    .read = jadard_proc_fw_dump_read,
+-    .write = jadard_proc_fw_dump_write,
++static const struct proc_ops jadard_proc_fw_dump_ops = {
++    .proc_read = jadard_proc_fw_dump_read,
++    .proc_write = jadard_proc_fw_dump_write,
+ };
+-#else
+-static struct file_operations jadard_proc_fw_dump_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_proc_fw_dump_read,
+-    .write = jadard_proc_fw_dump_write,
+-};
+-#endif
+ 
+ static ssize_t jadard_proc_register_read(struct file *file, char *buf,
+                                             size_t len, loff_t *pos)
+@@ -1723,18 +1636,10 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_register_ops = {
+-    .read = jadard_proc_register_read,
+-    .write = jadard_proc_register_write,
+-};
+-#else
+-static struct file_operations jadard_proc_register_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_proc_register_read,
+-    .write = jadard_proc_register_write,
++static const struct proc_ops jadard_proc_register_ops = {
++    .proc_read = jadard_proc_register_read,
++    .proc_write = jadard_proc_register_write,
+ };
+-#endif
+ 
+ static ssize_t jadard_proc_display_read(struct file *file, char *buf,
+                                             size_t len, loff_t *pos)
+@@ -1953,18 +1858,10 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_display_ops  = {
+-    .read = jadard_proc_display_read ,
+-    .write = jadard_proc_display_write,
+-};
+-#else
+-static struct file_operations jadard_proc_display_ops  = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_proc_display_read ,
+-    .write = jadard_proc_display_write,
++static const struct proc_ops jadard_proc_display_ops  = {
++    .proc_read = jadard_proc_display_read ,
++    .proc_write = jadard_proc_display_write,
+ };
+-#endif
+ 
+ /*
+  * dbi_std_mode_enable:
+@@ -2002,16 +1899,9 @@
+     return len;
+ }
+ 
+-#if  1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_display_std_ops  = {
+-    .write = jadard_proc_display_std_write,
+-};
+-#else
+-static struct file_operations jadard_proc_display_std_ops  = {
+-    .owner = THIS_MODULE,
+-    .write = jadard_proc_display_std_write,
++static const struct proc_ops jadard_proc_display_std_ops  = {
++    .proc_write = jadard_proc_display_std_write,
+ };
+-#endif
+ 
+ static ssize_t jadard_debug_read(struct file *file, char *buf,
+                                 size_t len, loff_t *pos)
+@@ -2256,18 +2146,10 @@
+     return len;
+ }
+ 
+-#if 1 //LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0)
+-static struct file_operations jadard_proc_debug_ops = {
+-    .read = jadard_debug_read,
+-    .write = jadard_debug_write,
++static const struct proc_ops jadard_proc_debug_ops = {
++    .proc_read = jadard_debug_read,
++    .proc_write = jadard_debug_write,
+ };
+-#else
+-static struct file_operations jadard_proc_debug_ops = {
+-    .owner = THIS_MODULE,
+-    .read = jadard_debug_read,
+-    .write = jadard_debug_write,
+-};
+-#endif
+ 
+ int jadard_touch_proc_init(void)
+ {
+--- a/drivers/input/touchscreen/jadard/jadard_platform.c
++++ b/drivers/input/touchscreen/jadard/jadard_platform.c
+@@ -784,7 +784,7 @@
+ #endif /* JD_CONFIG_DRM */
+ #endif /* defined(JD_CONFIG_FB) */
+ 
+-int jadard_chip_common_probe(struct i2c_client *client, const struct i2c_device_id *id)
++static int jadard_chip_common_probe(struct i2c_client *client)
+ {
+     struct jadard_ts_data *ts = NULL;
+ 
+@@ -813,10 +813,9 @@
+     return jadard_chip_common_init();
+ }
+ 
+-int jadard_chip_common_remove(struct i2c_client *client)
++static void jadard_chip_common_remove(struct i2c_client *client)
+ {
+     jadard_chip_common_deinit();
+-    return 0;
+ }
+ 
+ static const struct i2c_device_id jadard_common_ts_id[] = {
+@@ -848,9 +847,7 @@
+         .name = JADARD_common_NAME,
+         .owner = THIS_MODULE,
+         .of_match_table = jadard_match_table,
+-/* #ifdef CONFIG_PM
+-        .pm             = &jadard_common_pm_ops,
+-#endif */
++        .pm = pm_ptr(&jadard_common_pm_ops),
+     },
+ };
+ 

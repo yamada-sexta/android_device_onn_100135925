@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include "mt6768.dts"
+
+/ {
+	model = "onn. 100135925 (t402aa)";
+	compatible = "onn,t402aa", "mediatek,MT6768";
+
+	/*
+	 * Keep the old battery binding separate from the donor's mtk_gauge.
+	 * This node exists for stock overlay fixups and has no 6.12 driver.
+	 */
+	bat_gm30: battery {
+		compatible = "mediatek,bat_gm30";
+		status = "disabled";
+	};
+
+	flashlights_aw3641: flashlights-aw3641 {
+		compatible = "mediatek,flashlights_aw3641";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+};
+
+/* The stock overlay targets the same PMIC using the legacy label. */
+mt6370_pmu: &mt6370 {
+};
+
+/* Register names and limits follow the donor's MT6358 binding and data. */
+&mt6358regulator {
+	mt_pmic_vsim1_ldo_reg: ldo-vsim1 {
+		regulator-name = "vsim1";
+		regulator-min-microvolt = <1700000>;
+		regulator-max-microvolt = <3100000>;
+		regulator-enable-ramp-delay = <540>;
+	};
+
+	mt_pmic_vsim2_ldo_reg: ldo-vsim2 {
+		regulator-name = "vsim2";
+		regulator-min-microvolt = <1700000>;
+		regulator-max-microvolt = <3100000>;
+		regulator-enable-ramp-delay = <540>;
+	};
+};
