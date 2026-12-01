@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include "mt8786-onn-t402aa-usb-polarity.dts"
+
+/* Keep the stock INTPOL parent for the SSPM IPC and mailbox interrupts. */
+&{/sspm@10440000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 215 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 218 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 219 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 220 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 221 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 222 IRQ_TYPE_LEVEL_HIGH>;
+};

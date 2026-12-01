@@ -246,7 +246,7 @@ void _start(void)
 
 	// Retry binding as the MMC/PMIC and USB PHY probes settle.
 	for (i = 0; i < intervals; i++) {
-		if (i == 1)
+		if (i == 6)
 			start_sspm_module();
 		syscall5(__NR_wait4, -1, 0, 1, 0, 0);
 		if (watchdog >= 0 && !watchdog_paused)

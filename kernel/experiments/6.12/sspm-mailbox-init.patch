@@ -1,0 +1,19 @@
+--- a/drivers/misc/mediatek/sspm/v1/sspm_mbox.c
++++ b/drivers/misc/mediatek/sspm/v1/sspm_mbox.c
+@@ -219,6 +219,8 @@
+ 			goto fail;
+ 		}
+
++		/* request_irq may call the handler for pending firmware IRQs. */
++		desc->id = mbox;
+ 		ret = request_irq(desc->irq_num, sspm_mbox_irq_handler,
+ 				IRQF_TRIGGER_NONE, "SSPM_MBOX", (void *) desc);
+ 		if (ret) {
+@@ -227,7 +229,6 @@
+ 		}
+
+ 		desc->enable = 1;
+-		desc->id = mbox;
+
+ 	}
+
