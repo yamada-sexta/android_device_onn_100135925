@@ -1,0 +1,93 @@
+diff --git a/drivers/rtc/Kconfig b/drivers/rtc/Kconfig
+index 66eb11222..225c4d9e2 100644
+--- a/drivers/rtc/Kconfig
++++ b/drivers/rtc/Kconfig
+@@ -1889,7 +1889,7 @@ config RTC_DRV_MT2712
+
+ config RTC_DRV_MT6397
+ 	tristate "MediaTek PMIC based RTC"
+-	depends on MFD_MT6397 || COMPILE_TEST
++	depends on MFD_MT6397 || DEVICE_MODULES_MFD_MT6397 || COMPILE_TEST
+ 	select IRQ_DOMAIN
+ 	help
+ 	  This selects the MediaTek(R) RTC driver. RTC is part of MediaTek
+diff --git a/drivers/rtc/rtc-mt6397.c b/drivers/rtc/rtc-mt6397.c
+index 161706366..5496131f6 100644
+--- a/drivers/rtc/rtc-mt6397.c
++++ b/drivers/rtc/rtc-mt6397.c
+@@ -11,6 +11,7 @@
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
++#include <linux/reboot.h>
+ #include <linux/regmap.h>
+ #include <linux/rtc.h>
+ #include <linux/mfd/mt6397/rtc.h>
+@@ -257,6 +258,32 @@ static const struct rtc_class_ops mtk_rtc_ops = {
+ 	.set_alarm  = mtk_rtc_set_alarm,
+ };
+
++/* The t402aa LK consumes bit 13 of MT6358 RTC_PDN1 on restart. */
++#define RTC_PDN1_MT6358		0x002c
++#define RTC_PDN1_FAST_BOOT	BIT(13)
++
++static int t402aa_rtc_bootloader_reboot(struct notifier_block *nb,
++				       unsigned long action, void *data)
++{
++	struct mt6397_rtc *rtc = container_of(nb, struct mt6397_rtc, bootloader_reboot);
++	const char *cmd = data;
++	int ret;
++
++	if (action != SYS_RESTART || !cmd || strcmp(cmd, "bootloader"))
++		return NOTIFY_DONE;
++
++	mutex_lock(&rtc->lock);
++	ret = regmap_update_bits(rtc->regmap, rtc->addr_base + RTC_PDN1_MT6358,
++				 RTC_PDN1_FAST_BOOT, RTC_PDN1_FAST_BOOT);
++	if (!ret)
++		ret = mtk_rtc_write_trigger(rtc);
++	mutex_unlock(&rtc->lock);
++	if (ret)
++		dev_warn(&rtc->rtc_dev->dev, "failed to set LK bootloader flag: %d\n", ret);
++
++	return NOTIFY_DONE;
++}
++
+ static int mtk_rtc_probe(struct platform_device *pdev)
+ {
+ 	struct resource *res;
+@@ -303,6 +330,14 @@ static int mtk_rtc_probe(struct platform_device *pdev)
+
+ 	rtc->rtc_dev->ops = &mtk_rtc_ops;
+
++	if (of_machine_is_compatible("onn,t402aa") &&
++	    of_device_is_compatible(pdev->dev.of_node, "mediatek,mt6358-rtc")) {
++		rtc->bootloader_reboot.notifier_call = t402aa_rtc_bootloader_reboot;
++		ret = devm_register_reboot_notifier(&pdev->dev, &rtc->bootloader_reboot);
++		if (ret)
++			return ret;
++	}
++
+ 	return devm_rtc_register_device(rtc->rtc_dev);
+ }
+
+diff --git a/include/linux/mfd/mt6397/rtc.h b/include/linux/mfd/mt6397/rtc.h
+index 068ae1c0f..20427b27b 100644
+--- a/include/linux/mfd/mt6397/rtc.h
++++ b/include/linux/mfd/mt6397/rtc.h
+@@ -13,6 +13,7 @@
+ #include <linux/mutex.h>
+ #include <linux/regmap.h>
+ #include <linux/rtc.h>
++#include <linux/notifier.h>
+
+ #define RTC_BBPU               0x0000
+ #define RTC_BBPU_CBUSY         BIT(6)
+@@ -74,6 +75,7 @@ struct mtk_rtc_data {
+
+ struct mt6397_rtc {
+ 	struct rtc_device       *rtc_dev;
++	struct notifier_block   bootloader_reboot;
+
+ 	/* Protect register access from multiple tasks */
+ 	struct mutex            lock;

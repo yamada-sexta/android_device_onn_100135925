@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// PID 1 for the t402aa diagnostic ramdisk. It only writes to virtual filesystems.
+#include <asm/unistd.h>
+#include <linux/reboot.h>
+#include <linux/utsname.h>
+
+#define AT_FDCWD (-100)
+#define O_WRONLY 1
+#define O_NONBLOCK 04000
+
+static long syscall5(long number, long first, long second, long third, long fourth, long fifth)
+{
+	register long x8 __asm__("x8") = number;
+	register long x0 __asm__("x0") = first;
+	register long x1 __asm__("x1") = second;
+	register long x2 __asm__("x2") = third;
+	register long x3 __asm__("x3") = fourth;
+	register long x4 __asm__("x4") = fifth;
+
+	__asm__ volatile("svc #0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4) : "memory");
+	return x0;
+}
+
+static void pause_seconds(long seconds)
+{
+	long interval[] = { seconds, 0 };
+
+	syscall5(__NR_nanosleep, (long)interval, 0, 0, 0, 0);
+}
+
+static void mount_at(const char *type, const char *destination)
+{
+	syscall5(__NR_mount, (long)type, (long)destination, (long)type, 0, 0);
+}
+
+static void mkdir(const char *path)
+{
+	syscall5(__NR_mkdirat, AT_FDCWD, (long)path, 0755, 0, 0);
+}
+
+static long open_write(const char *path)
+{
+	return syscall5(__NR_openat, AT_FDCWD, (long)path, O_WRONLY | O_NONBLOCK, 0, 0);
+}
+
+static long send_text(long fd, const char *message)
+{
+	long length = 0;
+
+	while (message[length])
+		length++;
+	return syscall5(__NR_write, fd, (long)message, length, 0, 0);
+}
+
+static long write_text(const char *path, const char *message)
+{
+	long fd = open_write(path);
+	long result;
+
+	if (fd < 0)
+		return fd;
+	result = send_text(fd, message);
+	syscall5(__NR_close, fd, 0, 0, 0, 0);
+	return result;
+}
+
+static long read_text(const char *path, char *buffer, long capacity)
+{
+	long fd = syscall5(__NR_openat, AT_FDCWD, (long)path, 0, 0, 0);
+	long result;
+
+	if (fd < 0)
+		return fd;
+	result = syscall5(__NR_read, fd, (long)buffer, capacity, 0, 0);
+	syscall5(__NR_close, fd, 0, 0, 0, 0);
+	return result;
+}
+
+static void create_usb_tty(void)
+{
+	char number[32];
+	unsigned long major = 0;
+	unsigned long minor = 0;
+	long i = 0;
+	long length = read_text("/sys/class/tty/ttyGS0/dev", number, sizeof(number));
+	unsigned long device;
+
+	while (i < length && number[i] >= '0' && number[i] <= '9')
+		major = 10 * major + number[i++] - '0';
+	if (!major || i >= length || number[i++] != ':')
+		return;
+	while (i < length && number[i] >= '0' && number[i] <= '9')
+		minor = 10 * minor + number[i++] - '0';
+	device = (major << 8) | (minor & 255) | ((minor & ~255UL) << 12);
+	syscall5(__NR_mknodat, AT_FDCWD, (long)"/dev/ttyGS0", 0020600, device, 0);
+}
+
+#define GADGET "/config/usb_gadget/t402aa"
+#define CONFIG GADGET "/configs/c.1"
+#define FUNCTION "functions/acm.GS0"
+
+static void configure_usb(const char *product)
+{
+	mkdir(GADGET);
+	write_text(GADGET "/idVendor", "0x1d6b");
+	write_text(GADGET "/idProduct", "0x0104");
+	mkdir(GADGET "/strings/0x409");
+	write_text(GADGET "/strings/0x409/manufacturer", "onn kernel diagnostic");
+	write_text(GADGET "/strings/0x409/product", product);
+	mkdir(CONFIG);
+	mkdir(GADGET "/" FUNCTION);
+	syscall5(__NR_symlinkat, (long)(GADGET "/" FUNCTION), AT_FDCWD,
+		 (long)(CONFIG "/acm.GS0"), 0, 0);
+}
+
+static char product[7 + sizeof(((struct new_utsname *)0)->release)] = "t402aa ";
+
+void _start(void)
+{
+	struct new_utsname version;
+	const char prefix[] = "t402aa PID 1: ";
+	char message[sizeof(prefix) + sizeof(product) + 1];
+	long position = 0;
+	unsigned int i;
+	int usb_bound = 0;
+	long tty = -1;
+	char emmc_size[32];
+
+	mount_at("proc", "/proc");
+	mount_at("sysfs", "/sys");
+	mount_at("configfs", "/config");
+	if (syscall5(__NR_uname, (long)&version, 0, 0, 0, 0) == 0) {
+		for (i = 0; i < sizeof(version.release); i++)
+			product[7 + i] = version.release[i];
+	}
+	for (i = 0; prefix[i]; i++)
+		message[position++] = prefix[i];
+	for (i = 0; product[i]; i++)
+		message[position++] = product[i];
+	message[position++] = '\n';
+	message[position] = '\0';
+	write_text("/dev/kmsg", message);
+	configure_usb(product);
+	create_usb_tty();
+
+	// Retry binding as the MMC/PMIC and USB PHY probes settle.
+	for (i = 0; i < 50; i++) {
+		if (!usb_bound)
+			usb_bound = write_text(GADGET "/UDC", "musb-hdrc") > 0 ||
+				    write_text(GADGET "/UDC", "musb-hdrc.0.auto") > 0;
+		if (usb_bound && tty < 0)
+			tty = open_write("/dev/ttyGS0");
+		if (tty >= 0) {
+			send_text(tty, message);
+			if (read_text("/sys/class/block/mmcblk0/size", emmc_size, sizeof(emmc_size)) > 0)
+				send_text(tty, "t402aa eMMC mmcblk0 present\n");
+		}
+		pause_seconds(2);
+	}
+
+	// If the display and USB both remain unavailable, request a return to LK for rollback.
+	write_text("/dev/kmsg", "t402aa diagnostic rebooting to bootloader\n");
+	syscall5(__NR_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+		 LINUX_REBOOT_CMD_RESTART2, (long)"bootloader", 0);
+	for (;;)
+		pause_seconds(60);
+}

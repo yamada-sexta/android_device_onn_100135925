@@ -1,0 +1,11 @@
+--- a/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/usb/usb20/Makefile
++++ b/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/usb/usb20/Makefile
+@@ -2,7 +2,7 @@
+ # Built-in equivalent of the MediaTek musb_hdrc DDK target.
+ obj-$(CONFIG_USB_MTK_HDRC) += musb_hdrc.o
+ musb_hdrc-y := musb_core.o musb_virthub.o musb_host.o musb_gadget_ep0.o \
+-	musb_gadget.o musb_trace.o musbhsdma.o usb20_host.o
++	musb_gadget.o musb_trace.o musbhsdma.o usb20_host.o musb_main/musb.o
+ musb_hdrc-$(CONFIG_MTK_MUSB_DUAL_ROLE) += musb_dr.o
+ musb_hdrc-$(CONFIG_PROC_FS) += musb_debugfs.o
+ musb_hdrc-$(CONFIG_MTK_MUSB_QMU_SUPPORT) += mtk_qmu.o musb_qmu.o
