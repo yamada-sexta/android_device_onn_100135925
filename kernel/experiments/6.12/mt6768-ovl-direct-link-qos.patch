@@ -1,0 +1,148 @@
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -7,6 +7,7 @@
+ #include <drm/drm_fourcc.h>
+ #include <drm/drm_framebuffer.h>
+ 
++#include <linux/bitfield.h>
+ #include <linux/clk.h>
+ #include <linux/component.h>
+ #include <linux/interrupt.h>
+@@ -23,6 +24,7 @@
+ 
+ #define DISP_REG_OVL_INTEN			0x0004
+ #define OVL_FME_CPL_INT					BIT(1)
++#define OVL_SMI_UNDERFLOW_INT				GENMASK(12, 9)
+ #define DISP_REG_OVL_INTSTA			0x0008
+ #define DISP_REG_OVL_EN				0x000c
+ #define DISP_REG_OVL_RST			0x0014
+@@ -42,6 +44,29 @@
+ #define OVL_CONST_BLEND					BIT(28)
+ #define DISP_REG_OVL_RDMA_CTRL(n)		(0x00c0 + 0x20 * (n))
+ #define DISP_REG_OVL_RDMA_GMC(n)		(0x00c8 + 0x20 * (n))
++#define DISP_REG_OVL_RDMA_FIFO_CTRL(n)		(0x00d0 + 0x20 * (n))
++#define DISP_REG_OVL_RDMA_GMC2(n)		(0x01e0 + 4 * (n))
++#define DISP_REG_OVL_RDMA_GREQ			0x01f8
++#define DISP_REG_OVL_RDMA_GREQ_URG		0x01fc
++#define DISP_REG_OVL_RDMA_ULTRA_SRC		0x020c
++#define DISP_REG_OVL_RDMA_BUF_LOW(n)		(0x0210 + 4 * (n))
++#define DISP_REG_OVL_RDMA_BUF_HIGH(n)		(0x0220 + 4 * (n))
++
++#define OVL_GMC_ULTRA				GENMASK(9, 0)
++#define OVL_GMC_PRE_ULTRA			GENMASK(25, 16)
++#define OVL_FIFO_SIZE				GENMASK(27, 16)
++#define OVL_GMC2_ISSUE_REQ			GENMASK(11, 0)
++#define OVL_GMC2_ISSUE_REQ_URG			GENMASK(27, 16)
++#define OVL_GMC2_ULTRA_EN			BIT(29)
++#define OVL_GREQ_OSTD				GENMASK(23, 16)
++#define OVL_GREQ_DIS_CNT			GENMASK(26, 24)
++#define OVL_GREQ_GROUP_END_STOP			BIT(28)
++#define OVL_GREQ_GROUP_BREAK_STOP		BIT(29)
++#define OVL_GREQ_FLUSH_PRE_ULTRA		BIT(30)
++#define OVL_GREQ_FLUSH_ULTRA			BIT(31)
++#define OVL_PRE_ULTRA_RDMA_SRC			GENMASK(7, 6)
++#define OVL_ULTRA_RDMA_SRC			GENMASK(15, 14)
++#define OVL_BUF_HIGH_PRE_ULTRA_DIS		BIT(31)
+ #define DISP_REG_OVL_ADDR_MT2701		0x0040
+ #define DISP_REG_OVL_CLRFMT_EXT			0x02d0
+ #define OVL_CON_CLRFMT_BIT_DEPTH_MASK(n)		(GENMASK(1, 0) << (4 * (n)))
+@@ -159,6 +184,8 @@
+  * @data: platform data
+  */
+ struct mtk_disp_ovl {
++	struct device			*dev;
++	bool				mt6768_live_qos;
+ 	struct drm_crtc			*crtc;
+ 	struct clk			*clk;
+ 	int				irq;
+@@ -179,6 +206,10 @@
+ 
+ 	writel(0x0, priv->regs + DISP_REG_OVL_INTSTA);
+ 
++	if (priv->mt6768_live_qos && (status & OVL_SMI_UNDERFLOW_INT))
++		dev_warn_ratelimited(priv->dev, "scanout SMI underflow, layers %#x\n",
++				     (u32)FIELD_GET(OVL_SMI_UNDERFLOW_INT, status));
++
+ 	if ((status & OVL_FME_CPL_INT) && priv->vblank_cb)
+ 		priv->vblank_cb(priv->vblank_cb_data);
+ 
+@@ -208,7 +239,9 @@
+ 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+ 
+ 	writel(0x0, ovl->regs + DISP_REG_OVL_INTSTA);
+-	writel_relaxed(OVL_FME_CPL_INT, ovl->regs + DISP_REG_OVL_INTEN);
++	writel_relaxed(OVL_FME_CPL_INT |
++		       (ovl->mt6768_live_qos ? OVL_SMI_UNDERFLOW_INT : 0),
++		       ovl->regs + DISP_REG_OVL_INTEN);
+ 	enable_irq(ovl->irq);
+ }
+ 
+@@ -260,6 +293,34 @@
+ 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+ 
+ 	clk_disable_unprepare(ovl->clk);
++}
++
++/* MT6768 stock direct-link OVL settings reserve fetches for scanout. */
++static void mtk_ovl_mt6768_init_qos(struct mtk_disp_ovl *ovl)
++{
++	u32 layer_requests = 0;
++	unsigned int layer;
++
++	for (layer = 0; layer < ovl->data->layer_nr; layer++) {
++		layer_requests |= 7U << (4 * layer);
++		writel_relaxed(FIELD_PREP(OVL_FIFO_SIZE, 192),
++			       ovl->regs + DISP_REG_OVL_RDMA_FIFO_CTRL(layer));
++		writel_relaxed(FIELD_PREP(OVL_GMC2_ISSUE_REQ, 127) |
++			       FIELD_PREP(OVL_GMC2_ISSUE_REQ_URG, 63) |
++			       OVL_GMC2_ULTRA_EN,
++			       ovl->regs + DISP_REG_OVL_RDMA_GMC2(layer));
++		writel_relaxed(0, ovl->regs + DISP_REG_OVL_RDMA_BUF_LOW(layer));
++		writel_relaxed(OVL_BUF_HIGH_PRE_ULTRA_DIS,
++			       ovl->regs + DISP_REG_OVL_RDMA_BUF_HIGH(layer));
++	}
++	writel_relaxed(layer_requests | FIELD_PREP(OVL_GREQ_OSTD, 0xff) |
++		       FIELD_PREP(OVL_GREQ_DIS_CNT, 1) | OVL_GREQ_GROUP_END_STOP |
++		       OVL_GREQ_GROUP_BREAK_STOP | OVL_GREQ_FLUSH_PRE_ULTRA |
++		       OVL_GREQ_FLUSH_ULTRA, ovl->regs + DISP_REG_OVL_RDMA_GREQ);
++	writel_relaxed(layer_requests, ovl->regs + DISP_REG_OVL_RDMA_GREQ_URG);
++	writel_relaxed(FIELD_PREP(OVL_PRE_ULTRA_RDMA_SRC, 1) |
++		       FIELD_PREP(OVL_ULTRA_RDMA_SRC, 2),
++		       ovl->regs + DISP_REG_OVL_RDMA_ULTRA_SRC);
+ }
+ 
+ void mtk_ovl_start(struct device *dev)
+@@ -273,6 +334,9 @@
+ 		reg = reg | OVL_LAYER_SMI_ID_EN;
+ 		writel_relaxed(reg, ovl->regs + DISP_REG_OVL_DATAPATH_CON);
+ 	}
++	if (ovl->mt6768_live_qos)
++		mtk_ovl_mt6768_init_qos(ovl);
++
+ 	writel_relaxed(0x1, ovl->regs + DISP_REG_OVL_EN);
+ }
+ 
+@@ -385,7 +449,10 @@
+ 		      (GMC_THRESHOLD_BITS - ovl->data->gmc_bits);
+ 	gmc_thrshd_h = GMC_THRESHOLD_HIGH >>
+ 		      (GMC_THRESHOLD_BITS - ovl->data->gmc_bits);
+-	if (ovl->data->gmc_bits == 10)
++	if (ovl->mt6768_live_qos)
++		gmc_value = FIELD_PREP(OVL_GMC_ULTRA, 0x3ff) |
++			    FIELD_PREP(OVL_GMC_PRE_ULTRA, 0x3ff);
++	else if (ovl->data->gmc_bits == 10)
+ 		gmc_value = gmc_thrshd_h | gmc_thrshd_h << 16;
+ 	else
+ 		gmc_value = gmc_thrshd_l | gmc_thrshd_l << 8 |
+@@ -645,7 +712,11 @@
+ 		dev_dbg(dev, "get mediatek,gce-client-reg fail!\n");
+ #endif
+ 
++	priv->dev = dev;
+ 	priv->data = of_device_get_match_data(dev);
++	priv->mt6768_live_qos =
++		of_device_is_compatible(dev->of_node, "mediatek,mt6768-disp-ovl") ||
++		of_device_is_compatible(dev->of_node, "mediatek,mt6768-disp-ovl-2l");
+ 	priv->irq = irq;
+ 	platform_set_drvdata(pdev, priv);
+ 

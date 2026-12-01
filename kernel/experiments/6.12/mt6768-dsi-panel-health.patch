@@ -1,0 +1,41 @@
+--- a/drivers/gpu/drm/mediatek/mtk_dsi.c
++++ b/drivers/gpu/drm/mediatek/mtk_dsi.c
+@@ -1187,6 +1187,38 @@
+ 	return ret < 0 ? ret : recv_cnt;
+ }
+ 
++/*
++ * The t402aa panel serializes this session with its disable callback.
++ * Keep video stopped across the status request and any reset sequence.
++ */
++int mtk_dsi_t402aa_panel_session(struct mipi_dsi_device *client,
++				int (*command)(void *data), void *data);
++int mtk_dsi_t402aa_panel_session(struct mipi_dsi_device *client,
++				int (*command)(void *data), void *data)
++{
++	struct mtk_dsi *dsi = host_to_dsi(client->host);
++	int ret = 0;
++	bool video;
++
++	if (!READ_ONCE(dsi->enabled))
++		return -EPIPE;
++
++	video = readl(dsi->regs + DSI_MODE_CTRL) & MODE;
++	if (video) {
++		mtk_dsi_stop(dsi);
++		ret = mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
++	}
++	if (!ret)
++		ret = command(data);
++	if (video) {
++		mtk_dsi_set_mode(dsi);
++		mtk_dsi_clk_hs_mode(dsi, 1);
++		mtk_dsi_start(dsi);
++	}
++	return ret;
++}
++EXPORT_SYMBOL_GPL(mtk_dsi_t402aa_panel_session);
++
+ static const struct mipi_dsi_host_ops mtk_dsi_ops = {
+ 	.attach = mtk_dsi_host_attach,
+ 	.detach = mtk_dsi_host_detach,

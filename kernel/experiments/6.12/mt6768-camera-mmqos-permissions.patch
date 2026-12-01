@@ -1,0 +1,12 @@
+--- a/t402aa-init.rc
++++ b/t402aa-init.rc
+@@ -23,6 +23,9 @@
+     insmod /vendor/lib/modules/mtk-icc-core.ko
+     insmod /vendor/lib/modules/mmqos-common.ko
+     insmod /vendor/lib/modules/mmqos-mt6768.ko
++    # The stock camera domain already has policy for the native MMQoS path.
++    wait /sys/devices/platform/interconnect/mmqos_hrt/camera_max_bw 3
++    chown cameraserver camera /sys/devices/platform/interconnect/mmqos_hrt/camera_max_bw
+     insmod /vendor/lib/modules/t402aa-vcodec.ko
+     insmod /vendor/lib/modules/mtk-afe-external.ko
+     insmod /vendor/lib/modules/snd-soc-mtk-common.ko
