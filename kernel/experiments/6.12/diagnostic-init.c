@@ -3,9 +3,11 @@
 #include <asm/unistd.h>
 #include <linux/reboot.h>
 #include <linux/utsname.h>
+#include <linux/watchdog.h>
 
 #define AT_FDCWD (-100)
 #define O_WRONLY 1
+#define O_RDWR 2
 #define O_NONBLOCK 04000
 
 static long syscall5(long number, long first, long second, long third, long fourth, long fifth)
@@ -76,6 +78,30 @@ static long read_text(const char *path, char *buffer, long capacity)
 	return result;
 }
 
+static int pause_ap_watchdog(long watchdog)
+{
+	const char option[] = "t402aa_stop_watchdog";
+	char command_line[2048];
+	long length = read_text("/proc/cmdline", command_line, sizeof(command_line));
+	long offset;
+	unsigned int index;
+	int options = WDIOS_DISABLECARD;
+
+	for (offset = 0; offset + (long)sizeof(option) <= length; offset++) {
+		if (offset && command_line[offset - 1] != ' ')
+			continue;
+		for (index = 0; index < sizeof(option) - 1; index++)
+			if (command_line[offset + index] != option[index])
+				break;
+		if (index != sizeof(option) - 1)
+			continue;
+		if (command_line[offset + index] != ' ' && command_line[offset + index] != '\n')
+			continue;
+		return syscall5(__NR_ioctl, watchdog, WDIOC_SETOPTIONS, (long)&options, 0, 0) == 0;
+	}
+	return 0;
+}
+
 static void create_usb_tty(void)
 {
 	char number[32];
@@ -109,8 +135,25 @@ static void configure_usb(const char *product)
 	write_text(GADGET "/strings/0x409/product", product);
 	mkdir(CONFIG);
 	mkdir(GADGET "/" FUNCTION);
+	write_text(GADGET "/" FUNCTION "/console", "1");
 	syscall5(__NR_symlinkat, (long)(GADGET "/" FUNCTION), AT_FDCWD,
 		 (long)(CONFIG "/acm.GS0"), 0, 0);
+}
+
+static int bootloader_requested(long tty)
+{
+	const char command[] = "bootloader\n";
+	char input[sizeof(command)];
+	long length;
+	unsigned int i;
+
+	length = syscall5(__NR_read, tty, (long)input, sizeof(input), 0, 0);
+	if (length != sizeof(command) - 1)
+		return 0;
+	for (i = 0; i < sizeof(command) - 1; i++)
+		if (input[i] != command[i])
+			return 0;
+	return 1;
 }
 
 static char product[7 + sizeof(((struct new_utsname *)0)->release)] = "t402aa ";
@@ -125,6 +168,7 @@ void _start(void)
 	int usb_bound = 0;
 	long tty = -1;
 	long watchdog;
+	int watchdog_paused = 0;
 	unsigned int intervals;
 	char emmc_size[32];
 
@@ -148,6 +192,9 @@ void _start(void)
 		intervals = 8;
 	} else {
 		write_text("/dev/kmsg", "t402aa diagnostic opened watchdog\n");
+		watchdog_paused = pause_ap_watchdog(watchdog);
+		if (watchdog_paused)
+			write_text("/dev/kmsg", "t402aa stopped AP watchdog for diagnostic\n");
 		intervals = 50;
 	}
 
@@ -156,19 +203,24 @@ void _start(void)
 
 	// Retry binding as the MMC/PMIC and USB PHY probes settle.
 	for (i = 0; i < intervals; i++) {
-		if (watchdog >= 0)
+		if (watchdog >= 0 && !watchdog_paused)
 			send_text(watchdog, "k");
 		if (!usb_bound)
 			usb_bound = write_text(GADGET "/UDC", "musb-hdrc") > 0 ||
 				    write_text(GADGET "/UDC", "musb-hdrc.0.auto") > 0;
 		if (usb_bound && tty < 0)
-			tty = open_write("/dev/ttyGS0");
+			tty = syscall5(__NR_openat, AT_FDCWD, (long)"/dev/ttyGS0",
+				       O_RDWR | O_NONBLOCK, 0, 0);
 		if (tty >= 0) {
 			send_text(tty, message);
-			if (watchdog >= 0)
+			if (watchdog_paused)
+				send_text(tty, "t402aa stopped AP watchdog for diagnostic\n");
+			else if (watchdog >= 0)
 				send_text(tty, "t402aa watchdog opened\n");
 			if (read_text("/sys/class/block/mmcblk0/size", emmc_size, sizeof(emmc_size)) > 0)
 				send_text(tty, "t402aa eMMC mmcblk0 present\n");
+			if (bootloader_requested(tty))
+				break;
 		}
 		pause_seconds(2);
 	}

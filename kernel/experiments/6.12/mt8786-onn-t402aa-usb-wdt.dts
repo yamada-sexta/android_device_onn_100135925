@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include "mt8786-onn-t402aa-usb-polarity.dts"
+
+/* Match the stock AP watchdog pretimeout interrupt. */
+&toprgu {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 156 IRQ_TYPE_LEVEL_LOW>;
+};

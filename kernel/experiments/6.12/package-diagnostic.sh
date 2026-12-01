@@ -2,8 +2,8 @@
 # Build and verify an Android boot v2 kernel diagnostic without accessing USB.
 set -euo pipefail
 
-if (( $# != 5 )); then
-    echo "Usage: $0 KERNEL DTB LK_REFERENCE OUT CLANG_BIN" >&2
+if (( $# < 5 || $# > 6 )); then
+    echo "Usage: $0 KERNEL DTB LK_REFERENCE OUT CLANG_BIN [EXTRA_CMDLINE]" >&2
     exit 2
 fi
 
@@ -14,6 +14,7 @@ dtb=$(realpath "$2")
 reference=$(realpath "$3")
 out=$(realpath -m "$4")
 clang_bin=$(realpath "$5")
+extra_cmdline=${6:-}
 aosp="$root/workspace/lineageos/.repo/onn-android17"
 tools="$aosp/system/tools/mkbootimg"
 avb="$aosp/out-onn-a17/host/linux-x86/bin/avbtool"
@@ -49,7 +50,7 @@ for ((i = 0; i < ${#args[@]}; i++)); do
         --kernel) args[i + 1]="$kernel" ;;
         --ramdisk) args[i + 1]="$out/ramdisk.gz" ;;
         --dtb) args[i + 1]="$dtb" ;;
-        --cmdline) args[i + 1]+=" rdinit=/init ignore_loglevel panic=10" ;;
+        --cmdline) args[i + 1]+=" rdinit=/init ignore_loglevel panic=10${extra_cmdline:+ $extra_cmdline}" ;;
     esac
 done
 
