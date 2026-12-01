@@ -1,0 +1,99 @@
+--- a/init/first_stage_init.cpp
++++ b/init/first_stage_init.cpp
+@@ -18,8 +18,10 @@
+ 
+ #include <dirent.h>
+ #include <fcntl.h>
++#include <linux/loop.h>
+ #include <paths.h>
+ #include <stdlib.h>
++#include <sys/ioctl.h>
+ #include <sys/mount.h>
+ #include <sys/stat.h>
+ #include <sys/sysmacros.h>
+@@ -38,6 +40,7 @@
+ #include <android-base/logging.h>
+ #include <android-base/stringify.h>
+ #include <android-base/stringprintf.h>
++#include <android-base/unique_fd.h>
+ #include <android/avf_cc_flags.h>
+ #include <fs_mgr.h>
+ #include <modprobe/modprobe.h>
+@@ -65,6 +68,54 @@
+ namespace init {
+ 
+ namespace {
++
++#ifndef MICRODROID
++constexpr char kBoardGraphicsImage[] = "/t402aa-vendor-graphics.erofs";
++constexpr char kBoardGraphicsLower[] = "/mnt/t402aa-vendor-graphics";
++
++bool StageBoardGraphicsImage() {
++    constexpr char control_node[] = "/dev/.t402aa-graphics-loop-control";
++    constexpr char loop_node[] = "/dev/.t402aa-graphics-loop";
++    android::base::unique_fd image(open(kBoardGraphicsImage, O_RDONLY | O_CLOEXEC));
++    if (image < 0 || mkdir(kBoardGraphicsLower, 0755) != 0 ||
++        mknod(control_node, S_IFCHR | 0600, makedev(10, 237)) != 0) {
++        PLOG(ERROR) << "Preparing t402aa graphics filesystem";
++        return false;
++    }
++    android::base::unique_fd control(open(control_node, O_RDWR | O_CLOEXEC));
++    unlink(control_node);
++    const int index = control < 0 ? -1 : ioctl(control, LOOP_CTL_GET_FREE);
++    if (index < 0 || mknod(loop_node, S_IFBLK | 0600, makedev(7, index)) != 0) {
++        PLOG(ERROR) << "Allocating t402aa graphics loop device";
++        return false;
++    }
++    android::base::unique_fd loop(open(loop_node, O_RDONLY | O_CLOEXEC));
++    loop_config config = {};
++    config.fd = image.get();
++    config.info.lo_flags = LO_FLAGS_READ_ONLY | LO_FLAGS_AUTOCLEAR;
++    const bool mounted = loop >= 0 && ioctl(loop, LOOP_CONFIGURE, &config) == 0 &&
++                         mount(loop_node, kBoardGraphicsLower, "erofs",
++                               MS_RDONLY | MS_NOSUID | MS_NODEV, nullptr) == 0;
++    if (!mounted) PLOG(ERROR) << "Mounting t402aa graphics EROFS";
++    unlink(loop_node);
++    return mounted;
++}
++
++void BindBoardGraphicsFiles() {
++    constexpr const char* files[] = {
++        "/build.prop",
++        "/etc/init/android.hardware.graphics.composer@2.1-service.rc",
++        "/etc/init/android.hardware.graphics.allocator@4.0-service-mediatek.rc",
++    };
++    for (const char* file : files) {
++        const std::string source = std::string(kBoardGraphicsLower) + file;
++        const std::string target = std::string("/vendor") + file;
++        if (mount(source.c_str(), target.c_str(), nullptr, MS_BIND, nullptr) != 0) {
++            PLOG(ERROR) << "Binding t402aa graphics file " << target;
++        }
++    }
++}
++#endif
+ 
+ void FreeRamdisk(DIR* dir, dev_t dev) {
+     int dfd = dirfd(dir);
+@@ -521,6 +572,11 @@
+         setenv("INIT_FORCE_DEBUGGABLE", "true", 1);
+     }
+ 
++#ifndef MICRODROID
++    const bool board_graphics = GetBootMode(cmdline, bootconfig) == BootMode::NORMAL_MODE &&
++                                access(kBoardGraphicsImage, R_OK) == 0 && StageBoardGraphicsImage();
++#endif
++
+     if (ForceNormalBoot(cmdline, bootconfig)) {
+         mkdir("/first_stage_ramdisk", 0755);
+         PrepareSwitchRoot();
+@@ -552,6 +608,10 @@
+             LOG(FATAL) << "Failed to mount required partitions early ...";
+         }
+     }
++
++#ifndef MICRODROID
++    if (board_graphics) BindBoardGraphicsFiles();
++#endif
+ 
+     struct stat new_root_info{};
+     if (stat("/", &new_root_info) != 0) {
