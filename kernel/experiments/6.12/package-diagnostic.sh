@@ -2,8 +2,8 @@
 # Build and verify an Android boot v2 kernel diagnostic without accessing USB.
 set -euo pipefail
 
-if (( $# < 5 || $# > 6 )); then
-    echo "Usage: $0 KERNEL DTB LK_REFERENCE OUT CLANG_BIN [EXTRA_CMDLINE]" >&2
+if (( $# < 5 || $# > 7 )); then
+    echo "Usage: $0 KERNEL DTB LK_REFERENCE OUT CLANG_BIN [EXTRA_CMDLINE [SSPM_MODULE]]" >&2
     exit 2
 fi
 
@@ -15,6 +15,7 @@ reference=$(realpath "$3")
 out=$(realpath -m "$4")
 clang_bin=$(realpath "$5")
 extra_cmdline=${6:-}
+sspm_module=${7:-}
 aosp="$root/workspace/lineageos/.repo/onn-android17"
 tools="$aosp/system/tools/mkbootimg"
 avb="$aosp/out-onn-a17/host/linux-x86/bin/avbtool"
@@ -41,6 +42,12 @@ dir /sys 0755 0 0
 dir /config 0755 0 0
 file /init $out/init 0755 0 0
 LIST
+if [[ -n "$sspm_module" ]]; then
+    cat >> "$out/ramdisk.files" <<LIST
+dir /lib 0755 0 0
+file /lib/sspm_v1.ko $(realpath "$sspm_module") 0644 0 0
+LIST
+fi
 "$kernel_out/usr/gen_init_cpio" -t 0 "$out/ramdisk.files" | gzip -n -9 > "$out/ramdisk.gz"
 uv run python "$tools/unpack_bootimg.py" --boot_img "$reference" --out "$out/reference" \
     --format=mkbootimg -0 > "$out/reference.args"

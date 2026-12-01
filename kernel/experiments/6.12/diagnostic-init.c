@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // PID 1 for the t402aa diagnostic ramdisk. It only writes to virtual filesystems.
+#include <asm/ioctls.h>
+#include <asm/termbits.h>
 #include <asm/unistd.h>
 #include <linux/reboot.h>
 #include <linux/utsname.h>
@@ -140,20 +142,61 @@ static void configure_usb(const char *product)
 		 (long)(CONFIG "/acm.GS0"), 0, 0);
 }
 
+static void start_sspm_module(void)
+{
+	long fd = syscall5(__NR_openat, AT_FDCWD, (long)"/lib/sspm_v1.ko", 0, 0, 0);
+	long child;
+
+	if (fd < 0)
+		return;
+	// Keep USB responsive if the firmware mailbox waits for a reply.
+	child = syscall5(__NR_clone, 17, 0, 0, 0, 0);
+	if (child == 0) {
+		long result = syscall5(__NR_finit_module, fd, (long)"", 0, 0, 0);
+
+		write_text("/dev/kmsg", result == 0 ? "t402aa SSPM module inserted\n" :
+			   "t402aa SSPM module insertion failed\n");
+		syscall5(__NR_exit, result != 0, 0, 0, 0, 0);
+	}
+	syscall5(__NR_close, fd, 0, 0, 0, 0);
+}
+
+static void configure_tty(long tty)
+{
+	struct termios settings;
+
+	if (syscall5(__NR_ioctl, tty, TCGETS, (long)&settings, 0, 0) == 0) {
+		settings.c_lflag &= ~(ECHO | ICANON | ISIG);
+		settings.c_cc[VMIN] = 0;
+		settings.c_cc[VTIME] = 0;
+		syscall5(__NR_ioctl, tty, TCSETS, (long)&settings, 0, 0);
+	}
+}
+
 static int bootloader_requested(long tty)
 {
-	const char command[] = "bootloader\n";
-	char input[sizeof(command)];
-	long length;
-	unsigned int i;
+	const char command[] = "bootloader";
+	static unsigned int prefix;
+	static int unexpected;
+	char input[64];
+	long length = syscall5(__NR_read, tty, (long)input, sizeof(input), 0, 0);
+	long index;
 
-	length = syscall5(__NR_read, tty, (long)input, sizeof(input), 0, 0);
-	if (length != sizeof(command) - 1)
-		return 0;
-	for (i = 0; i < sizeof(command) - 1; i++)
-		if (input[i] != command[i])
-			return 0;
-	return 1;
+	for (index = 0; index < length; index++) {
+		char byte = input[index];
+
+		if (byte == '\r' || byte == '\n') {
+			if (!unexpected && prefix == sizeof(command) - 1)
+				return 1;
+			prefix = 0;
+			unexpected = 0;
+		} else if (prefix < sizeof(command) - 1 && byte == command[prefix]) {
+			prefix++;
+		} else {
+			unexpected = 1;
+		}
+	}
+	return 0;
 }
 
 static char product[7 + sizeof(((struct new_utsname *)0)->release)] = "t402aa ";
@@ -203,14 +246,20 @@ void _start(void)
 
 	// Retry binding as the MMC/PMIC and USB PHY probes settle.
 	for (i = 0; i < intervals; i++) {
+		if (i == 1)
+			start_sspm_module();
+		syscall5(__NR_wait4, -1, 0, 1, 0, 0);
 		if (watchdog >= 0 && !watchdog_paused)
 			send_text(watchdog, "k");
 		if (!usb_bound)
 			usb_bound = write_text(GADGET "/UDC", "musb-hdrc") > 0 ||
 				    write_text(GADGET "/UDC", "musb-hdrc.0.auto") > 0;
-		if (usb_bound && tty < 0)
+		if (usb_bound && tty < 0) {
 			tty = syscall5(__NR_openat, AT_FDCWD, (long)"/dev/ttyGS0",
 				       O_RDWR | O_NONBLOCK, 0, 0);
+			if (tty >= 0)
+				configure_tty(tty);
+		}
 		if (tty >= 0) {
 			send_text(tty, message);
 			if (watchdog_paused)
