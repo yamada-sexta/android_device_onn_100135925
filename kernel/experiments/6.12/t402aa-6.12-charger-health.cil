@@ -1,0 +1,1 @@
+(genfscon sysfs /devices/platform/11016000.i2c/i2c-5/5-006b/power_supply/n28-charger (u object_r sysfs_batteryinfo ((s0) (s0))))

@@ -1,0 +1,53 @@
+/* SPDX-License-Identifier: GPL-2.0-only OR MIT */
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+/* The stock t402aa routes camera and both GCE clients through MT_SYSIRQ. */
+&gce {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 170 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&{/dip1@15022000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 270 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&{/cam1@1a003000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 250 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&{/cam2@1a004000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 251 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&{/cam3@1a005000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 252 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&{/camsv1@1a050000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 258 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&{/camsv2@1a051000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 259 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&{/camsv3@1a052000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 256 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&{/camsv4@1a053000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 257 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&{/ccu@1a0b1000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 261 IRQ_TYPE_LEVEL_LOW>;
+};

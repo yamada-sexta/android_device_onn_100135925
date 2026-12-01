@@ -1,0 +1,149 @@
+--- a/drivers/power/supply/mediatek/charger/upm6910.c
++++ b/drivers/power/supply/mediatek/charger/upm6910.c
+@@ -111,7 +111,7 @@
+ 
+ 	bool chg_det_enable;
+ 
+-	int status;
++	u8 charge_state;
+ 	int irq;
+ 	u32 intr_gpio;
+ 
+@@ -119,6 +119,7 @@
+ 	int probe_flag;
+ #endif
+ 	struct mutex i2c_rw_lock;
++	struct mutex state_lock;
+ 
+ 	bool charge_enabled;	/* Register bit status */
+ 	bool irq_wake_enabled;
+@@ -1148,62 +1149,62 @@
+ 
+ static irqreturn_t upm6910_irq_handler(int irq, void *data)
+ {
+-	int ret,vbus;
+-	u8 reg_val;
+-	bool prev_pg;
+-	bool prev_vbus_gd;
+-
+-    struct upm6910 *upm = (struct upm6910 *)data;
++	struct upm6910 *upm = data;
++	bool prev_pg, prev_vbus_gd, vbus_gd;
++	u8 reg, charge_state, prev_charge_state;
++	int ret, vbus;
+ 
+ #ifdef WT_COMPILE_FACTORY_VERSION
+-	if(upm->probe_flag == 0)
++	if (!upm->probe_flag)
+ 		return IRQ_HANDLED;
+ #endif
+ 
+-	ret = upm6910_read_byte(upm, UPM6910_REG_0A, &reg_val);
++	/* The initial detection work and the threaded IRQ share this state. */
++	mutex_lock(&upm->state_lock);
++	ret = upm6910_read_byte(upm, UPM6910_REG_0A, &reg);
+ 	if (ret)
+-		return IRQ_HANDLED;
+-
++		goto out;
++	vbus_gd = !!(reg & REG0A_VBUS_GD_MASK);
++
++	ret = upm6910_read_byte(upm, UPM6910_REG_08, &reg);
++	if (ret)
++		goto out;
+ 	prev_vbus_gd = upm->vbus_gd;
+-
+-	upm->vbus_gd = !!(reg_val & REG0A_VBUS_GD_MASK);
+-
+-	ret = upm6910_read_byte(upm, UPM6910_REG_08, &reg_val);
+-	if (ret)
+-		return IRQ_HANDLED;
+-
+ 	prev_pg = upm->power_good;
+-
+-	upm->power_good = !!(reg_val & REG08_PG_STAT_MASK);
+-
+-/*+S96818AA1-1936,zhouxiaopeng2.wt,MODIFY,20230517,optimize interrupt function flow*/
+-	if (!prev_vbus_gd && upm->vbus_gd) {
++	prev_charge_state = upm->charge_state;
++
++	/* A brief VBUS-good drop can occur while line voltage is still valid. */
++	if (prev_vbus_gd && !vbus_gd) {
++		msleep(100);
++		ret = upm6910_read_vbus(upm, &vbus);
++		if (!ret && vbus > 2500)
++			goto out;
++	}
++
++	charge_state = (reg & REG08_CHRG_STAT_MASK) >> REG08_CHRG_STAT_SHIFT;
++	WRITE_ONCE(upm->vbus_gd, vbus_gd);
++	upm->power_good = !!(reg & REG08_PG_STAT_MASK);
++	upm->charge_state = charge_state;
++
++	if (!prev_vbus_gd && vbus_gd) {
+ 		Charger_Detect_Init();
+ 		upm6720_adc_en(1);
+ 		pr_notice("adapter/usb inserted\n");
+-	} else if (prev_vbus_gd && !upm->vbus_gd) {
+-/* +S96818AA1-9167, zhouxiaopeng2.wt, MODIFY, 20230802, charging current limit is abnormal */
+-		msleep(100);
+-		ret = upm6910_read_vbus(upm, &vbus);
+-		if (!ret && vbus > 2500) {
+-			upm->vbus_gd = true;
+-			return IRQ_HANDLED;
+-		}
+-/* +S96818AA1-9167, zhouxiaopeng2.wt, MODIFY, 20230802, charging current limit is abnormal */
+-	    upm->chg_type = CHARGER_UNKNOWN;
+-		schedule_delayed_work(&upm->psy_dwork, 0);
++	} else if (prev_vbus_gd && !vbus_gd) {
++		upm->chg_type = CHARGER_UNKNOWN;
+ 		Charger_Detect_Release();
+ 		upm6720_adc_en(0);
+ 		pr_notice("adapter/usb removed\n");
+-		return IRQ_HANDLED;
+-	}
+-
+-	if (!prev_pg && upm->power_good) {
+-		ret = upm6910_get_charger_type(upm);
++	}
++
++	if (!prev_pg && upm->power_good)
++		upm6910_get_charger_type(upm);
++	if (prev_pg != upm->power_good || prev_vbus_gd != vbus_gd ||
++	    prev_charge_state != charge_state)
+ 		schedule_delayed_work(&upm->psy_dwork, 0);
+-	}
+-/*-S96818AA1-1936,zhouxiaopeng2.wt,MODIFY,20230517,optimize interrupt function flow*/
+-
++
++out:
++	mutex_unlock(&upm->state_lock);
+ 	return IRQ_HANDLED;
+ }
+ 
+@@ -1816,7 +1817,7 @@
+ 	case POWER_SUPPLY_PROP_STATUS: {
+ 		u8 reg;
+ 
+-		if (!upm->vbus_gd) {
++		if (!READ_ONCE(upm->vbus_gd)) {
+ 			val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
+ 			return 0;
+ 		}
+@@ -1866,7 +1867,7 @@
+ 	}
+ 	case POWER_SUPPLY_PROP_PRESENT:
+ 	case POWER_SUPPLY_PROP_ONLINE:
+-	val->intval = upm->vbus_gd;
++	val->intval = READ_ONCE(upm->vbus_gd);
+ 	break;
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+ 		ret = upm6910_get_input_current_limit(upm);
+@@ -1972,6 +1973,7 @@
+ 	i2c_set_clientdata(client, upm);
+ 
+ 	mutex_init(&upm->i2c_rw_lock);
++	mutex_init(&upm->state_lock);
+ 
+ 	ret = upm6910_detect_device(upm);
+ 	if (ret)

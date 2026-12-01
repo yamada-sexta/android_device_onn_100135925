@@ -1,0 +1,222 @@
+--- a/kernel/kernel_device_modules-6.12/drivers/power/supply/mtk-battery-manager.c
++++ b/kernel/kernel_device_modules-6.12/drivers/power/supply/mtk-battery-manager.c
+@@ -1095,6 +1095,40 @@
+ 	return ret_val;
+ }
+ 
++static int battery_read_charger_status(struct power_supply *charger, int *status,
++				       int *online)
++{
++	struct power_supply *secondary;
++	union power_supply_propval value = {};
++	int ret;
++
++	ret = power_supply_get_property(charger, POWER_SUPPLY_PROP_ONLINE, &value);
++	if (ret)
++		return ret;
++	*online = value.intval;
++	if (!*online) {
++		*status = POWER_SUPPLY_STATUS_DISCHARGING;
++		return 0;
++	}
++
++	ret = power_supply_get_property(charger, POWER_SUPPLY_PROP_STATUS, &value);
++	if (ret)
++		return ret;
++	*status = value.intval;
++	if (*status != POWER_SUPPLY_STATUS_NOT_CHARGING)
++		return 0;
++
++	secondary = power_supply_get_by_name("mtk-mst-div-chg");
++	if (secondary) {
++		ret = power_supply_get_property(secondary, POWER_SUPPLY_PROP_ONLINE,
++						&value);
++		power_supply_put(secondary);
++		if (!ret && value.intval)
++			*status = POWER_SUPPLY_STATUS_CHARGING;
++	}
++	return 0;
++}
++
+ static int bs_psy_get_property(struct power_supply *psy,
+ 	enum power_supply_property psp,
+ 	union power_supply_propval *val)
+@@ -1117,10 +1151,15 @@
+ 	/* gauge_get_property should check return value */
+ 	/* to avoid i2c suspend but query by other module */
+ 	switch (psp) {
+-	case POWER_SUPPLY_PROP_STATUS:
+-		val->intval = IS_ERR_OR_NULL(bs_data->chg_psy) ?
+-			POWER_SUPPLY_STATUS_UNKNOWN : bs_data->bat_status;
+-		break;
++	case POWER_SUPPLY_PROP_STATUS: {
++		struct power_supply *charger = READ_ONCE(bs_data->chg_psy);
++		int online;
++
++		val->intval = POWER_SUPPLY_STATUS_UNKNOWN;
++		if (!IS_ERR_OR_NULL(charger))
++			battery_read_charger_status(charger, &val->intval, &online);
++		break;
++	}
+ 	case POWER_SUPPLY_PROP_HEALTH:
+ 		val->intval = bs_data->bat_health;
+ 		break;
+@@ -1356,17 +1395,17 @@
+ {
+ 	struct mtk_battery_manager *bm;
+ 	struct battery_data *bs_data;
+-	union power_supply_propval online = {0}, status = {0}, vbat0 = {0};
++	union power_supply_propval vbat0 = {0};
++	int online, status;
+ 	union power_supply_propval prop_type = {0};
+ 	int cur_chr_type = 0, old_vbat0 = 0;
+ 
+ 	struct power_supply *chg_psy = NULL;
+-	struct power_supply *dv2_chg_psy = NULL;
+ 	int ret = 0;
+ 
+ 	bm = psy->drv_data;
+ 	bs_data = &bm->bs_data;
+-	chg_psy = bs_data->chg_psy;
++	chg_psy = READ_ONCE(bs_data->chg_psy);
+ 
+ 	if (bm->gm1->is_probe_done == false) {
+ 		pr_err("[%s] gm_no:%d battery probe is not rdy:%d\n",
+@@ -1383,89 +1422,59 @@
+ 	}
+ 
+ 	if (IS_ERR_OR_NULL(chg_psy)) {
+-		chg_psy = devm_power_supply_get_by_phandle(bm->dev,
+-						       "charger");
+-		pr_err("%s retry to get chg_psy\n", __func__);
+-		bs_data->chg_psy = chg_psy;
+-	} else {
+-		ret |= power_supply_get_property(chg_psy,
+-			POWER_SUPPLY_PROP_ONLINE, &online);
+-
+-		ret |= power_supply_get_property(chg_psy,
+-			POWER_SUPPLY_PROP_STATUS, &status);
+-
+-		ret |= power_supply_get_property(chg_psy,
+-			POWER_SUPPLY_PROP_ENERGY_EMPTY, &vbat0);
+-
+-		if (ret < 0)
+-			pr_debug("%s ret: %d\n", __func__, ret);
+-
+-		if (!online.intval) {
+-			bs_data->bat_status = POWER_SUPPLY_STATUS_DISCHARGING;
+-		} else {
+-			if (status.intval == POWER_SUPPLY_STATUS_NOT_CHARGING) {
+-				bs_data->bat_status =
+-					POWER_SUPPLY_STATUS_NOT_CHARGING;
+-
+-				dv2_chg_psy = power_supply_get_by_name("mtk-mst-div-chg");
+-				if (!IS_ERR_OR_NULL(dv2_chg_psy)) {
+-					ret = power_supply_get_property(dv2_chg_psy,
+-						POWER_SUPPLY_PROP_ONLINE, &online);
+-					if (online.intval) {
+-						bs_data->bat_status =
+-							POWER_SUPPLY_STATUS_CHARGING;
+-						status.intval =
+-							POWER_SUPPLY_STATUS_CHARGING;
+-					}
+-					power_supply_put(dv2_chg_psy);
+-				}
+-			} else {
+-				bs_data->bat_status =
+-					POWER_SUPPLY_STATUS_CHARGING;
+-			}
+-			bm_send_cmd(bm, MANAGER_SW_BAT_CYCLE_ACCU, 0);
+-		}
+-
+-		if (status.intval == POWER_SUPPLY_STATUS_FULL
+-			&& bm->b_EOC != true) {
+-			pr_err("POWER_SUPPLY_STATUS_FULL, EOC\n");
++		chg_psy = devm_power_supply_get_by_phandle(bm->dev, "charger");
++		if (IS_ERR_OR_NULL(chg_psy))
++			return;
++		WRITE_ONCE(bs_data->chg_psy, chg_psy);
++	}
++
++	ret = battery_read_charger_status(chg_psy, &status, &online);
++	if (ret < 0)
++		return;
++	power_supply_get_property(chg_psy, POWER_SUPPLY_PROP_ENERGY_EMPTY, &vbat0);
++	if (online)
++		bm_send_cmd(bm, MANAGER_SW_BAT_CYCLE_ACCU, 0);
++
++	bs_data->bat_status = status;
++	if (status == POWER_SUPPLY_STATUS_FULL) {
++		if (!bm->b_EOC) {
+ 			gauge_get_int_property(bm->gm1, GAUGE_PROP_BAT_EOC);
+ 			bm_send_cmd(bm, MANAGER_NOTIFY_CHR_FULL, 0);
+-			pr_err("GAUGE_PROP_BAT_EOC done\n");
+-			bm->b_EOC = true;
+-		} else
+-			bm->b_EOC = false;
+-
+-		battery_update(bm);
+-
+-		/* check charger type */
+-		ret = power_supply_get_property(chg_psy,
+-			POWER_SUPPLY_PROP_USB_TYPE, &prop_type);
+-
+-		/* plug in out */
+-		cur_chr_type = prop_type.intval;
+-
+-		if (cur_chr_type == POWER_SUPPLY_TYPE_UNKNOWN) {
+-			if (bm->chr_type != POWER_SUPPLY_TYPE_UNKNOWN)
+-				pr_err("%s chr plug out\n", __func__);
+-		} else {
+-			if (bm->chr_type == POWER_SUPPLY_TYPE_UNKNOWN)
+-				bm_send_cmd(bm, MANAGER_WAKE_UP_ALGO, FG_INTR_CHARGER_IN);
+-		}
+-
+-		if (bm->gm1->vbat0_flag != vbat0.intval) {
+-			old_vbat0 = bm->gm1->vbat0_flag;
+-			bm->gm1->vbat0_flag = vbat0.intval;
+-			if (bm->gm_no == 2)
+-				bm->gm2->vbat0_flag = vbat0.intval;
+-			bm_send_cmd(bm, MANAGER_WAKE_UP_ALGO, FG_INTR_NAG_C_DLTV);
+-			pr_err("fuelgauge NAFG for calibration,vbat0[o:%d n:%d]\n",
+-				old_vbat0, vbat0.intval);
+-		}
++		}
++		bm->b_EOC = true;
++	} else {
++		bm->b_EOC = false;
++	}
++
++	battery_update(bm);
++
++	/* check charger type */
++	ret = power_supply_get_property(chg_psy,
++		POWER_SUPPLY_PROP_USB_TYPE, &prop_type);
++
++	/* plug in out */
++	cur_chr_type = prop_type.intval;
++
++	if (cur_chr_type == POWER_SUPPLY_TYPE_UNKNOWN) {
++		if (bm->chr_type != POWER_SUPPLY_TYPE_UNKNOWN)
++			pr_err("%s chr plug out\n", __func__);
++	} else {
++		if (bm->chr_type == POWER_SUPPLY_TYPE_UNKNOWN)
++			bm_send_cmd(bm, MANAGER_WAKE_UP_ALGO, FG_INTR_CHARGER_IN);
++	}
++
++	if (bm->gm1->vbat0_flag != vbat0.intval) {
++		old_vbat0 = bm->gm1->vbat0_flag;
++		bm->gm1->vbat0_flag = vbat0.intval;
++		if (bm->gm_no == 2)
++			bm->gm2->vbat0_flag = vbat0.intval;
++		bm_send_cmd(bm, MANAGER_WAKE_UP_ALGO, FG_INTR_NAG_C_DLTV);
++		pr_err("fuelgauge NAFG for calibration,vbat0[o:%d n:%d]\n",
++			old_vbat0, vbat0.intval);
+ 	}
+ 
+ 	pr_err("%s event, name:%s online:%d, status:%d, EOC:%d, cur_chr_type:%d old:%d, vbat0:[o:%d n:%d]\n",
+-		__func__, psy->desc->name, online.intval, status.intval,
++		__func__, psy->desc->name, online, status,
+ 		bm->b_EOC, cur_chr_type, bm->chr_type,
+ 		old_vbat0, vbat0.intval);
+ 

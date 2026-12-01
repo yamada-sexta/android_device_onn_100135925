@@ -1,0 +1,87 @@
+--- a/drivers/misc/mediatek/mdp/mdp_mt6768.c
++++ b/drivers/misc/mediatek/mdp/mdp_mt6768.c
+@@ -13,7 +13,9 @@
+ #include <linux/met_drv.h>
+ #endif
+ #include <linux/slab.h>
++#if IS_ENABLED(CONFIG_MTK_IOMMU_DEBUG)
+ #define MDP_IOMMU_DEBUG 1
++#endif
+ #ifdef MDP_IOMMU_DEBUG
+ #include "iommu_debug.h"
+ #endif
+@@ -38,7 +40,7 @@
+ int gCmdqRdmaPrebuiltSupport;
+ /* support register MSB */
+ int gMdpRegMSBSupport;
+-#if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_SMI)
++#if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_SMI) || IS_ENABLED(CONFIG_MTK_SMI)
+ static atomic_t mdp_smi_clk_usage;
+ #endif
+ 
+@@ -1174,7 +1176,7 @@
+ 
+ static void mdp_enable_larb(bool enable, struct device *larb)
+ {
+-#if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_SMI)
++#if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_SMI) || IS_ENABLED(CONFIG_MTK_SMI)
+ 	s32 mdp_clk_usage;
+ 
+ 	if (!larb) {
+--- a/drivers/misc/mediatek/mdp/mdp_ioctl_ex.c
++++ b/drivers/misc/mediatek/mdp/mdp_ioctl_ex.c
+@@ -240,7 +240,9 @@
+ 		goto err;
+ 	}
+ 
++#if IS_ENABLED(CONFIG_DEVICE_MODULES_DMABUF_HEAPS_SYSTEM)
+ 	mtk_dma_buf_set_name(buf, "mdp");
++#endif
+ 
+ 	attach = dma_buf_attach(buf, dev);
+ 	if (IS_ERR(attach)) {
+@@ -272,7 +274,9 @@
+ static void mdp_ion_free_dma_buf(struct dma_buf *buf,
+ 	struct dma_buf_attachment *attach, struct sg_table *sgt)
+ {
++#if IS_ENABLED(CONFIG_DEVICE_MODULES_DMABUF_HEAPS_SYSTEM)
+ 	mtk_dma_buf_set_name(buf, NULL);
++#endif
+ 	dma_buf_unmap_attachment_unlocked(attach, sgt, DMA_BIDIRECTIONAL);
+ 	dma_buf_detach(buf, attach);
+ 	dma_buf_put(buf);
+--- a/drivers/misc/mediatek/mdp/mdp_common.c
++++ b/drivers/misc/mediatek/mdp/mdp_common.c
+@@ -293,7 +293,7 @@
+ 
+ static s32 cmdq_mdp_enable_common_clock(bool enable, u64 engine_flag)
+ {
+-#if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_SMI)
++#if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_SMI) || IS_ENABLED(CONFIG_MTK_SMI)
+ 	struct device *larb, *mdpdev;
+ 	int ret;
+ 
+@@ -4759,10 +4759,12 @@
+ 	unsigned int bufAddrStart = 0;
+ 	unsigned int bufAddrEnd = 0;
+ 
++#if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_SMI)
+ 	/* Call smi dump */
+ 	CMDQ_ERR("[MDP] Dump SMI Info Begin\n");
+ 	mtk_smi_dbg_hang_detect("MDP");
+ 	CMDQ_ERR("[MDP] Dump SMI Info End\n");
++#endif
+ 
+ 	/* search track task */
+ 	for (taskIndex = 0; taskIndex < MDP_MAX_TASK_NUM; taskIndex++) {
+--- a/drivers/misc/mediatek/mdp/mdp_driver.c
++++ b/drivers/misc/mediatek/mdp/mdp_driver.c
+@@ -1221,7 +1221,7 @@
+ static void cmdq_remove(struct platform_device *pDevice)
+ {
+ 	cmdq_core_remove();
+-	disable_irq(cmdq_dev_get_irq_id());
++	/* The mailbox driver owns the GCE interrupt. */
+ }
+ 
+ 
