@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include "mt8786-onn-t402aa-usb-polarity.dts"
+
+/* Temporary diagnostic scanout using the frame LK leaves active. */
+&{/chosen} {
+	#address-cells = <2>;
+	#size-cells = <2>;
+	ranges;
+
+	framebuffer@7aa40000 {
+		compatible = "simple-framebuffer";
+		display = <&mmsys_config>;
+		reg = <0 0x7aa40000 0 0x003e8000>;
+		width = <800>;
+		height = <1280>;
+		stride = <3200>;
+		format = "a8r8g8b8";
+	};
+};

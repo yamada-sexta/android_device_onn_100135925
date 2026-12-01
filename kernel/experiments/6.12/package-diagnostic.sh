@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if (( $# < 5 || $# > 7 )); then
-    echo "Usage: $0 KERNEL DTB LK_REFERENCE OUT CLANG_BIN [EXTRA_CMDLINE [SSPM_MODULE]]" >&2
+    echo "Usage: $0 KERNEL DTB LK_REFERENCE OUT CLANG_BIN [EXTRA_CMDLINE [MODULE]]" >&2
     exit 2
 fi
 
@@ -15,7 +15,14 @@ reference=$(realpath "$3")
 out=$(realpath -m "$4")
 clang_bin=$(realpath "$5")
 extra_cmdline=${6:-}
-sspm_module=${7:-}
+module=${7:-}
+module_name=sspm_v1
+module_flags=()
+if [[ ${T402AA_DIAGNOSTIC_DRM:-0} == 1 ]]; then
+    test -n "$module"
+    module_name=simpledrm
+    module_flags=(-DT402AA_DIAGNOSTIC_DRM)
+fi
 aosp="$root/workspace/lineageos/.repo/onn-android17"
 tools="$aosp/system/tools/mkbootimg"
 avb="$aosp/out-onn-a17/host/linux-x86/bin/avbtool"
@@ -28,7 +35,7 @@ test ! -e "$out/boot.img"
 "$clang_bin/clang" --version > "$out/compiler.txt"
 "$clang_bin/clang" --target=aarch64-linux-gnu -isystem "$kernel_out/usr/include" \
     -Wall -Wextra -Werror -Os -ffreestanding -fno-builtin -fno-stack-protector \
-    -nostdlib -static -fuse-ld=lld "$source_dir/diagnostic-init.c" -o "$out/init"
+    "${module_flags[@]}" -nostdlib -static -fuse-ld=lld "$source_dir/diagnostic-init.c" -o "$out/init"
 "$clang_bin/llvm-readelf" -h -l "$out/init" > "$out/init.elf.txt"
 
 cat > "$out/ramdisk.files" <<LIST
@@ -42,11 +49,14 @@ dir /sys 0755 0 0
 dir /config 0755 0 0
 file /init $out/init 0755 0 0
 LIST
-if [[ -n "$sspm_module" ]]; then
+if [[ -n "$module" ]]; then
     cat >> "$out/ramdisk.files" <<LIST
 dir /lib 0755 0 0
-file /lib/sspm_v1.ko $(realpath "$sspm_module") 0644 0 0
+file /lib/$module_name.ko $(realpath "$module") 0644 0 0
 LIST
+fi
+if [[ $module_name == simpledrm ]]; then
+    printf '%s\n' 'nod /dev/card0 0600 0 0 c 226 0' >> "$out/ramdisk.files"
 fi
 "$kernel_out/usr/gen_init_cpio" -t 0 "$out/ramdisk.files" | gzip -n -9 > "$out/ramdisk.gz"
 uv run python "$tools/unpack_bootimg.py" --boot_img "$reference" --out "$out/reference" \

@@ -7,6 +7,10 @@
 #include <linux/utsname.h>
 #include <linux/watchdog.h>
 
+#ifdef T402AA_DIAGNOSTIC_DRM
+#include <drm/drm.h>
+#endif
+
 #define AT_FDCWD (-100)
 #define O_WRONLY 1
 #define O_RDWR 2
@@ -142,9 +146,129 @@ static void configure_usb(const char *product)
 		 (long)(CONFIG "/acm.GS0"), 0, 0);
 }
 
-static void start_sspm_module(void)
+#ifdef T402AA_DIAGNOSTIC_DRM
+static long drm_ioctl(long fd, unsigned long request, void *argument)
 {
-	long fd = syscall5(__NR_openat, AT_FDCWD, (long)"/lib/sspm_v1.ko", 0, 0, 0);
+	return syscall5(__NR_ioctl, fd, request, (long)argument, 0, 0);
+}
+
+static long map_drm_buffer(long fd, unsigned long size, unsigned long offset)
+{
+	register long x8 __asm__("x8") = __NR_mmap;
+	register long x0 __asm__("x0") = 0;
+	register long x1 __asm__("x1") = size;
+	register long x2 __asm__("x2") = 3; /* PROT_READ | PROT_WRITE */
+	register long x3 __asm__("x3") = 1; /* MAP_SHARED */
+	register long x4 __asm__("x4") = fd;
+	register long x5 __asm__("x5") = offset;
+
+	__asm__ volatile("svc #0" : "+r"(x0)
+			 : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5)
+			 : "memory");
+	return x0;
+}
+
+static void report_drm_test(const char *message)
+{
+	write_text("/dev/kmsg", message);
+	write_text("/dev/ttyGS0", message);
+}
+
+static const char *show_drm_test_pattern(void)
+{
+	unsigned int crtc_id = 0, connector_id = 0;
+	struct drm_mode_card_res resources = {
+		.crtc_id_ptr = (unsigned long)&crtc_id,
+		.connector_id_ptr = (unsigned long)&connector_id,
+		.count_crtcs = 1,
+		.count_connectors = 1,
+	};
+	struct drm_mode_crtc crtc = {
+		.set_connectors_ptr = (unsigned long)&connector_id,
+		.count_connectors = 1,
+		.mode_valid = 1,
+	};
+	struct drm_mode_get_connector connector = {
+		.modes_ptr = (unsigned long)&crtc.mode,
+	};
+	struct drm_mode_create_dumb buffer = {
+		.width = 800, .height = 1280, .bpp = 32,
+	};
+	struct drm_mode_map_dumb mapping = {};
+	struct drm_mode_fb_cmd fb = {
+		.width = 800, .height = 1280, .bpp = 32, .depth = 24,
+	};
+	long address, card;
+	unsigned int x, y;
+	unsigned int *row;
+
+	card = syscall5(__NR_openat, AT_FDCWD, (long)"/dev/card0", O_RDWR, 0, 0);
+	if (card < 0)
+		return "t402aa DRM test could not open card0\n";
+	if (drm_ioctl(card, DRM_IOCTL_MODE_GETRESOURCES, &resources) < 0 ||
+	    resources.count_crtcs != 1 || resources.count_connectors != 1)
+		return "t402aa DRM test expected one CRTC and one connector\n";
+	connector.connector_id = connector_id;
+	/* The zero-count query discovers modes and connectors' property counts. */
+	if (drm_ioctl(card, DRM_IOCTL_MODE_GETCONNECTOR, &connector) < 0 ||
+	    connector.count_modes != 1)
+		return "t402aa DRM test did not discover one connector mode\n";
+	connector.count_modes = 1;
+	connector.count_props = 0;
+	connector.count_encoders = 0;
+	if (drm_ioctl(card, DRM_IOCTL_MODE_GETCONNECTOR, &connector) < 0 ||
+	    connector.count_modes != 1 || crtc.mode.hdisplay != 800 || crtc.mode.vdisplay != 1280)
+		return "t402aa DRM test could not find the expected 800x1280 mode\n";
+	if (drm_ioctl(card, DRM_IOCTL_MODE_CREATE_DUMB, &buffer) < 0 ||
+	    buffer.pitch < 800 * 4 || buffer.pitch % 4 || buffer.size / 1280 < buffer.pitch)
+		return "t402aa DRM test failed to allocate the scanout buffer\n";
+	mapping.handle = buffer.handle;
+	if (drm_ioctl(card, DRM_IOCTL_MODE_MAP_DUMB, &mapping) < 0)
+		return "t402aa DRM test failed to get the scanout mapping\n";
+	address = map_drm_buffer(card, buffer.size, mapping.offset);
+	if (address < 0)
+		return "t402aa DRM test could not map the scanout buffer\n";
+
+	for (y = 0; y < 1280; y++) {
+		row = (unsigned int *)(address + y * (unsigned long)buffer.pitch);
+		for (x = 0; x < 800; x++)
+			row[x] = ((x / 100) ^ (y / 160)) & 1 ? 0xfff4ebd2 : 0xff314981;
+	}
+
+	fb.pitch = buffer.pitch;
+	fb.handle = buffer.handle;
+	if (drm_ioctl(card, DRM_IOCTL_MODE_ADDFB, &fb) < 0)
+		return "t402aa DRM test could not create a framebuffer\n";
+	crtc.crtc_id = crtc_id;
+	crtc.fb_id = fb.fb_id;
+	if (drm_ioctl(card, DRM_IOCTL_MODE_SETCRTC, &crtc) < 0)
+		return "t402aa DRM test modeset failed\n";
+
+	report_drm_test("t402aa DRM test committed the checkerboard\n");
+	/* The DRM file owns the framebuffer until this diagnostic reboots. */
+	for (;;)
+		pause_seconds(30);
+}
+
+/* Clang can emit this for aggregate initialization in the freestanding init. */
+void *memset(void *destination, int byte, unsigned long length)
+{
+	unsigned char *p = destination;
+
+	while (length--)
+		*p++ = byte;
+	return destination;
+}
+#endif
+
+static void start_diagnostic_module(void)
+{
+#ifdef T402AA_DIAGNOSTIC_DRM
+	const char path[] = "/lib/simpledrm.ko";
+#else
+	const char path[] = "/lib/sspm_v1.ko";
+#endif
+	long fd = syscall5(__NR_openat, AT_FDCWD, (long)path, 0, 0, 0);
 	long child;
 
 	if (fd < 0)
@@ -154,8 +278,15 @@ static void start_sspm_module(void)
 	if (child == 0) {
 		long result = syscall5(__NR_finit_module, fd, (long)"", 0, 0, 0);
 
+#ifdef T402AA_DIAGNOSTIC_DRM
+		if (result == 0)
+			report_drm_test(show_drm_test_pattern());
+		else
+			report_drm_test("t402aa simpledrm module insertion failed\n");
+#else
 		write_text("/dev/kmsg", result == 0 ? "t402aa SSPM module inserted\n" :
 			   "t402aa SSPM module insertion failed\n");
+#endif
 		syscall5(__NR_exit, result != 0, 0, 0, 0, 0);
 	}
 	syscall5(__NR_close, fd, 0, 0, 0, 0);
@@ -213,7 +344,7 @@ void _start(void)
 	long watchdog;
 	int watchdog_paused = 0;
 	unsigned int intervals;
-	char emmc_size[32];
+	char device_info[32];
 
 	mount_at("proc", "/proc");
 	mount_at("sysfs", "/sys");
@@ -247,7 +378,7 @@ void _start(void)
 	// Retry binding as the MMC/PMIC and USB PHY probes settle.
 	for (i = 0; i < intervals; i++) {
 		if (i == 6)
-			start_sspm_module();
+			start_diagnostic_module();
 		syscall5(__NR_wait4, -1, 0, 1, 0, 0);
 		if (watchdog >= 0 && !watchdog_paused)
 			send_text(watchdog, "k");
@@ -266,8 +397,11 @@ void _start(void)
 				send_text(tty, "t402aa stopped AP watchdog for diagnostic\n");
 			else if (watchdog >= 0)
 				send_text(tty, "t402aa watchdog opened\n");
-			if (read_text("/sys/class/block/mmcblk0/size", emmc_size, sizeof(emmc_size)) > 0)
+			if (read_text("/sys/class/block/mmcblk0/size", device_info, sizeof(device_info)) > 0)
 				send_text(tty, "t402aa eMMC mmcblk0 present\n");
+			if (read_text("/sys/class/graphics/fb0/name", device_info,
+				      sizeof(device_info)) > 0)
+				send_text(tty, "t402aa framebuffer fb0 present\n");
 			if (bootloader_requested(tty))
 				break;
 		}
