@@ -1,0 +1,70 @@
+diff --git a/drivers/mmc/host/tmio_mmc_core.c b/drivers/mmc/host/tmio_mmc_core.c
+index 72ac12eb89b0d695175919c3bda895b8c01109d1..caefbacf56f5d73609dd4c063ca1887692c3f55e 100644
+--- a/drivers/mmc/host/tmio_mmc_core.c
++++ b/drivers/mmc/host/tmio_mmc_core.c
+@@ -745,13 +745,18 @@ static int tmio_mmc_execute_tuning(struct mmc_host *mmc, u32 opcode)
+ 
+ 	/* Issue CMD19 twice for each tap */
+ 	for (i = 0; i < 2 * host->tap_num; i++) {
++		int cmd_error = 0;
++
+ 		if (host->prepare_tuning)
+ 			host->prepare_tuning(host, i % host->tap_num);
+ 
+-		ret = mmc_send_tuning(mmc, opcode, NULL);
++		ret = mmc_send_tuning(mmc, opcode, &cmd_error);
+ 		if (ret == 0)
+ 			set_bit(i, host->taps);
+ 
++		if (cmd_error)
++			mmc_abort_tuning(mmc, opcode);
++
+ 		usleep_range(1000, 1200);
+ 	}
+ 
+diff --git a/include/linux/pm_runtime.h b/include/linux/pm_runtime.h
+index c1c7ee30ed46dd501868ee291e3c860928096db5..3c43e0581f345cc8d6e30e62a58bc1350fe8bb71 100644
+--- a/include/linux/pm_runtime.h
++++ b/include/linux/pm_runtime.h
+@@ -224,6 +224,27 @@ static inline int pm_runtime_get_sync(struct device *dev)
+ 	return __pm_runtime_resume(dev, RPM_GET_PUT);
+ }
+ 
++/**
++ * pm_runtime_resume_and_get - Bump up usage counter of a device and resume it.
++ * @dev: Target device.
++ *
++ * Resume @dev synchronously and if that is successful, increment its runtime
++ * PM usage counter. Return 0 if the runtime PM usage counter of @dev has been
++ * incremented or a negative error code otherwise.
++ */
++static inline int pm_runtime_resume_and_get(struct device *dev)
++{
++	int ret;
++
++	ret = __pm_runtime_resume(dev, RPM_GET_PUT);
++	if (ret < 0) {
++		pm_runtime_put_noidle(dev);
++		return ret;
++	}
++
++	return 0;
++}
++
+ static inline int pm_runtime_put(struct device *dev)
+ {
+ 	return __pm_runtime_idle(dev, RPM_GET_PUT | RPM_ASYNC);
+diff --git a/localversion-cip b/localversion-cip
+index b2ba1d3a26e4510f5958e56c2c2f4ba1bd756f57..c62c8992295e20d18b7c1615466d69ca0492f854 100644
+--- a/localversion-cip
++++ b/localversion-cip
+@@ -1 +1 @@
+--cip136
++-cip137
+diff --git a/localversion-st b/localversion-st
+index 853830cd6e6d8c7c8bc1f1d8c9589585a830b7c5..fcfd3d9e4d396d4567b652212654cf87b5db813a 100644
+--- a/localversion-st
++++ b/localversion-st
+@@ -1 +1 @@
+--st20
++-st21
