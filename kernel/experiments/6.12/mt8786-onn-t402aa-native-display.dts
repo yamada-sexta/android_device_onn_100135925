@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include "mt8786-onn-t402aa-lk-framebuffer-keys.dts"
+#include <dt-bindings/gpio/gpio.h>
+
+/* The MMSYS routing controller and the BSP clock provider share the IP block. */
+&dispsys_config {
+	/* The native DRM driver can program MMSYS directly without CMDQ. */
+	/delete-property/ mediatek,mailbox-gce;
+	/delete-property/ mboxes;
+	/delete-property/ gce-client-names;
+	/delete-property/ gce-subsys;
+	/delete-property/ gce-event-names;
+	/delete-property/ gce-events;
+	/delete-property/ iommus;
+	/delete-property/ interconnects;
+	/delete-property/ mmdvfs-dvfsrc-vcore-supply;
+	/delete-property/ operating-points-v2;
+};
+
+&iommu {
+	compatible = "mediatek,mt6768-m4u";
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_LOW>;
+	mediatek,larbs = <&smi_larb0>;
+};
+
+&smi_common {
+	compatible = "mediatek,mt6768-smi-common", "syscon";
+	clocks = <&mmsys_config CLK_MM_SMI_COMMON>,
+		 <&mmsys_config CLK_MM_SMI_COMMON>,
+		 <&mmsys_config CLK_MM_SMI_COMM0>,
+		 <&mmsys_config CLK_MM_SMI_COMM1>;
+	/delete-property/ operating-points-v2;
+};
+
+&smi_larb0 {
+	compatible = "mediatek,mt6768-smi-larb", "mediatek,mt8192-smi-larb";
+	mediatek,smi = <&smi_common>;
+	/delete-property/ mediatek,smi-supply;
+};
+
+&disp_mutex0 {
+	compatible = "mediatek,mt6768-disp-mutex";
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 223 IRQ_TYPE_LEVEL_LOW>;
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+};
+
+&disp_ovl0 {
+	compatible = "mediatek,mt6768-disp-ovl", "mediatek,mt8192-disp-ovl";
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 230 IRQ_TYPE_LEVEL_LOW>;
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+	/delete-property/ interconnects;
+	/delete-property/ interconnect-names;
+};
+
+&disp_ovl0_2l {
+	compatible = "mediatek,mt6768-disp-ovl-2l", "mediatek,mt8192-disp-ovl-2l";
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 242 IRQ_TYPE_LEVEL_LOW>;
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+	/delete-property/ interconnects;
+	/delete-property/ interconnect-names;
+};
+
+&disp_rdma0 {
+	compatible = "mediatek,mt6768-disp-rdma";
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 231 IRQ_TYPE_LEVEL_LOW>;
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+	/delete-property/ interconnects;
+	/delete-property/ interconnect-names;
+};
+
+&disp_color0 {
+	compatible = "mediatek,mt6768-disp-color", "mediatek,mt8173-disp-color";
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+};
+
+&disp_ccorr0 {
+	compatible = "mediatek,mt6768-disp-ccorr", "mediatek,mt8183-disp-ccorr";
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+};
+
+&disp_aal0 {
+	compatible = "mediatek,mt6768-disp-aal", "mediatek,mt8183-disp-aal";
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+};
+
+&disp_gamma0 {
+	compatible = "mediatek,mt6768-disp-gamma", "mediatek,mt8183-disp-gamma";
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+};
+
+&disp_dither0 {
+	compatible = "mediatek,mt6768-disp-dither", "mediatek,mt8183-disp-dither";
+};
+
+&mipi_tx_config0 {
+	compatible = "mediatek,mt6768-mipi-tx", "mediatek,mt8183-mipi-tx";
+	clocks = <&apmixed CLK_APMIXED_MIPID0_26M>;
+};
+
+&disp_pwm {
+	compatible = "mediatek,mt6768-disp-pwm", "mediatek,mt8183-disp-pwm";
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+	clocks = <&topckgen CLK_TOP_DISP_PWM_SEL>, <&infracfg_ao CLK_IFR_DISP_PWM>;
+	clock-names = "main", "mm";
+};
+
+&dsi0 {
+	compatible = "mediatek,mt6768-dsi", "mediatek,mt8183-dsi";
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 238 IRQ_TYPE_LEVEL_LOW>;
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	panel@0 {
+		compatible = "onn,t402aa-jadard-jt-int";
+		reg = <0>;
+		reset-gpios = <&pio 45 GPIO_ACTIVE_LOW>;
+		backlight = <&panel_backlight>;
+
+		port {
+			panel_input: endpoint {
+				remote-endpoint = <&dsi_output>;
+			};
+		};
+	};
+
+	port {
+		dsi_output: endpoint {
+			remote-endpoint = <&panel_input>;
+		};
+	};
+};
+
+&{/} {
+	panel_backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&disp_pwm 0 39385>;
+		brightness-levels = <0 16 32 64 96 128 160 192 224 255>;
+		default-brightness-level = <6>;
+	};
+};

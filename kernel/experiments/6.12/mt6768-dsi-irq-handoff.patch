@@ -1,0 +1,115 @@
+--- a/drivers/gpu/drm/mediatek/mtk_dsi.c
++++ b/drivers/gpu/drm/mediatek/mtk_dsi.c
+@@ -220,6 +220,7 @@
+ 	int refcount;
+ 	bool enabled;
+ 	bool lanes_ready;
++	int irq;
+ 	u32 irq_data;
+ 	wait_queue_head_t irq_wait_queue;
+ 	const struct mtk_dsi_driver_data *driver_data;
+@@ -645,16 +646,19 @@
+ 
+ 	status = readl(dsi->regs + DSI_INTSTA) & flag;
+ 
+-	if (status) {
+-		do {
+-			mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
+-			tmp = readl(dsi->regs + DSI_INTSTA);
+-		} while (tmp & DSI_BUSY);
+-
+-		mtk_dsi_mask(dsi, DSI_INTSTA, status, 0);
+-		mtk_dsi_irq_data_set(dsi, status);
+-		wake_up_interruptible(&dsi->irq_wait_queue);
+-	}
++	if (!status)
++		return IRQ_NONE;
++
++	if (status & LPRX_RD_RDY_INT_FLAG) {
++		mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
++		if (readl_poll_timeout_atomic(dsi->regs + DSI_INTSTA, tmp,
++					     !(tmp & DSI_BUSY), 1, 1000))
++			dev_warn_ratelimited(dsi->dev, "DSI busy after read ack\n");
++	}
++
++	mtk_dsi_mask(dsi, DSI_INTSTA, status, 0);
++	mtk_dsi_irq_data_set(dsi, status);
++	wake_up_interruptible(&dsi->irq_wait_queue);
+ 
+ 	return IRQ_HANDLED;
+ }
+@@ -717,13 +721,17 @@
+ 		writel(FORCE_COMMIT | BYPASS_SHADOW,
+ 		       dsi->regs + dsi->driver_data->reg_shadow_dbg_off);
+ 
++	/* LK can leave DSI running with pending interrupt status. */
++	writel(0, dsi->regs + DSI_INTEN);
+ 	mtk_dsi_reset_engine(dsi);
++	writel(0, dsi->regs + DSI_INTSTA);
+ 	mtk_dsi_phy_timconfig(dsi);
+ 
+ 	mtk_dsi_ps_control(dsi, true);
+ 	mtk_dsi_set_vm_cmd(dsi);
+ 	mtk_dsi_config_vdo_timing(dsi);
+ 	mtk_dsi_set_interrupt_enable(dsi);
++	enable_irq(dsi->irq);
+ 
+ 	return 0;
+ err_disable_engine_clk:
+@@ -753,6 +761,8 @@
+ 	mtk_dsi_stop(dsi);
+ 
+ 	mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
++	writel(0, dsi->regs + DSI_INTEN);
++	disable_irq(dsi->irq);
+ 	mtk_dsi_reset_engine(dsi);
+ 	mtk_dsi_lane0_ulp_mode_enter(dsi);
+ 	mtk_dsi_clk_ulp_mode_enter(dsi);
+@@ -1185,7 +1195,6 @@
+ 	struct mtk_dsi *dsi;
+ 	struct device *dev = &pdev->dev;
+ 	struct resource *regs;
+-	int irq_num;
+ 	int ret;
+ 
+ 	dsi = devm_kzalloc(dev, sizeof(*dsi), GFP_KERNEL);
+@@ -1193,6 +1202,7 @@
+ 		return -ENOMEM;
+ 
+ 	dsi->driver_data = of_device_get_match_data(dev);
++	dsi->dev = dev;
+ 
+ 	dsi->engine_clk = devm_clk_get(dev, "engine");
+ 	if (IS_ERR(dsi->engine_clk))
+@@ -1218,9 +1228,11 @@
+ 	if (IS_ERR(dsi->phy))
+ 		return dev_err_probe(dev, PTR_ERR(dsi->phy), "Failed to get MIPI-DPHY\n");
+ 
+-	irq_num = platform_get_irq(pdev, 0);
+-	if (irq_num < 0)
+-		return irq_num;
++	dsi->irq = platform_get_irq(pdev, 0);
++	if (dsi->irq < 0)
++		return dsi->irq;
++
++	init_waitqueue_head(&dsi->irq_wait_queue);
+ 
+ 	dsi->host.ops = &mtk_dsi_ops;
+ 	dsi->host.dev = dev;
+@@ -1228,14 +1240,12 @@
+ 	if (ret < 0)
+ 		return dev_err_probe(dev, ret, "Failed to register DSI host\n");
+ 
+-	ret = devm_request_irq(&pdev->dev, irq_num, mtk_dsi_irq,
+-			       IRQF_TRIGGER_NONE, dev_name(&pdev->dev), dsi);
++	ret = devm_request_irq(dev, dsi->irq, mtk_dsi_irq,
++			       IRQF_NO_AUTOEN, dev_name(dev), dsi);
+ 	if (ret) {
+ 		mipi_dsi_host_unregister(&dsi->host);
+ 		return dev_err_probe(&pdev->dev, ret, "Failed to request DSI irq\n");
+ 	}
+-
+-	init_waitqueue_head(&dsi->irq_wait_queue);
+ 
+ 	platform_set_drvdata(pdev, dsi);
+ 

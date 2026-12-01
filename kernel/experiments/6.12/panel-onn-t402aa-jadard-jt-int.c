@@ -279,6 +279,9 @@ static int t402aa_panel_probe(struct mipi_dsi_device *dsi)
 
 	drm_panel_init(&ctx->panel, dev, &t402aa_panel_funcs,
 		       DRM_MODE_CONNECTOR_DSI);
+	ret = drm_panel_of_backlight(&ctx->panel);
+	if (ret)
+		return dev_err_probe(dev, ret, "get panel backlight\n");
 	drm_panel_add(&ctx->panel);
 	ret = mipi_dsi_attach(dsi);
 	if (ret)
