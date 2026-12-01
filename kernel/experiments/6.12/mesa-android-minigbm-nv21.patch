@@ -1,0 +1,104 @@
+--- a/src/util/u_gralloc/u_gralloc_fallback.c
++++ b/src/util/u_gralloc/u_gralloc_fallback.c
+@@ -16,12 +16,87 @@
+ 
+ #include <dlfcn.h>
+ #include <errno.h>
++#include <limits.h>
++#include <stddef.h>
+ #include <string.h>
+ 
+ struct fallback_gralloc {
+    struct u_gralloc base;
+    gralloc_module_t *gralloc_module;
+ };
++
++/* The tablet uses minigbm's AIDL mapper without a legacy gralloc metadata
++ * callback. Match its packed native-handle ABI before reading NV21 metadata.
++ * The first two descriptors are the plane fds. A third may hold metadata.
++ */
++struct t402aa_minigbm_handle {
++   int version;
++   int num_fds;
++   int num_ints;
++   int32_t fds[5];
++   uint32_t strides[4];
++   uint32_t offsets[4];
++   uint32_t sizes[4];
++   uint32_t id;
++   uint32_t width;
++   uint32_t height;
++   uint32_t format;
++   uint32_t tiling;
++   uint64_t modifier;
++   uint64_t use_flags;
++   uint32_t magic;
++   uint32_t pixel_stride;
++   int32_t droid_format;
++   int64_t usage;
++   uint32_t num_planes;
++   uint64_t reserved_region_size;
++   uint64_t total_size;
++} __attribute__((packed));
++
++_Static_assert(offsetof(struct t402aa_minigbm_handle, fds) == sizeof(native_handle_t),
++               "unexpected Android native handle header");
++_Static_assert(sizeof(struct t402aa_minigbm_handle) == 156,
++               "unexpected minigbm handle size");
++
++static bool
++fallback_minigbm_nv21(const struct u_gralloc_buffer_handle *hnd,
++                      struct u_gralloc_buffer_basic_info *out)
++{
++   const native_handle_t *handle = hnd->handle;
++   struct t402aa_minigbm_handle buffer;
++
++   if (hnd->hal_format != HAL_PIXEL_FORMAT_YCrCb_420_SP ||
++       handle->version != sizeof(*handle) ||
++       (handle->numFds != 2 && handle->numFds != 3) ||
++       handle->numInts != (int)((sizeof(buffer) - sizeof(*handle)) / sizeof(int)) - handle->numFds)
++      return false;
++
++   memcpy(&buffer, handle, sizeof(buffer));
++   if (buffer.magic != 0xABCDDCBAu || buffer.num_planes != 2 ||
++       buffer.droid_format != HAL_PIXEL_FORMAT_YCrCb_420_SP ||
++       buffer.format != DRM_FORMAT_NV21 || buffer.modifier != DRM_FORMAT_MOD_LINEAR ||
++       buffer.width == 0 || buffer.height == 0)
++      return false;
++
++   for (unsigned i = 0; i < 2; i++) {
++      uint64_t rows = i == 0 ? buffer.height : ((uint64_t)buffer.height + 1) / 2;
++      if (buffer.fds[i] < 0 || buffer.strides[i] < buffer.width ||
++          buffer.strides[i] > INT_MAX || buffer.offsets[i] > INT_MAX ||
++          (uint64_t)buffer.offsets[i] + rows * buffer.strides[i] > buffer.total_size)
++         return false;
++   }
++
++   out->drm_fourcc = buffer.format;
++   out->modifier = buffer.modifier;
++   out->num_planes = 2;
++   for (unsigned i = 0; i < 2; i++) {
++      out->fds[i] = buffer.fds[i];
++      out->offsets[i] = buffer.offsets[i];
++      out->strides[i] = buffer.strides[i];
++   }
++
++   return true;
++}
+ 
+ /* returns # of fds, and by reference the actual fds */
+ static unsigned
+@@ -106,8 +181,11 @@
+    int drm_fourcc = 0;
+    int stride = 0;
+ 
+-   if (hnd->handle->numFds == 0)
+-      return -EINVAL;
++   if (!hnd->handle || hnd->handle->numFds == 0)
++      return -EINVAL;
++
++   if (fallback_minigbm_nv21(hnd, out))
++      return 0;
+ 
+    if (is_hal_format_yuv(hnd->hal_format)) {
+       int ret = fallback_gralloc_get_yuv_info(gralloc, hnd, out);

@@ -1,0 +1,16 @@
+--- a/drv_helpers.c
++++ b/drv_helpers.c
+@@ -383,7 +383,12 @@
+ 	} else {
+ 		/* Align for llvmpipe 64-byte tile size for dumb_driver */
+ 		aligned_width = ALIGN(aligned_width, MESA_LLVMPIPE_TILE_SIZE);
+-		aligned_height = ALIGN(aligned_height, MESA_LLVMPIPE_TILE_SIZE);
++		/* A one-row CPU data buffer (such as an Android JPEG BLOB) has
++		 * no second tile row. Keep tiling alignment for GPU users. */
++		if (format != DRM_FORMAT_R8 || height != 1 ||
++		    !(use_flags & (BO_USE_LINEAR | BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN)) ||
++		    (use_flags & (BO_USE_GPU_HW | BO_USE_SCANOUT | BO_USE_PROTECTED)))
++			aligned_height = ALIGN(aligned_height, MESA_LLVMPIPE_TILE_SIZE);
+ 		create_dumb.bpp = layout_from_format(format)->bytes_per_pixel[0] * 8;
+ 	}
+ 	create_dumb.width = aligned_width;

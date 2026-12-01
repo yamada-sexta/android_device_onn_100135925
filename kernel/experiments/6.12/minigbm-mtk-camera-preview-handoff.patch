@@ -1,0 +1,24 @@
+--- a/cros_gralloc/cros_gralloc_driver.cc
++++ b/cros_gralloc/cros_gralloc_driver.cc
+@@ -213,6 +213,21 @@
+ 	if (!combo && (descriptor->droid_usage & BUFFER_USAGE_FRONT_RENDERING_MASK)) {
+ 		resolved_use_flags &= ~BO_USE_FRONT_RENDERING;
+ 		resolved_use_flags |= BO_USE_LINEAR;
++		combo = drv_get_combination(drv_.get(), resolved_format, resolved_use_flags);
++	}
++	const uint64_t camera_preview_use = BO_USE_CAMERA_WRITE | BO_USE_TEXTURE | BO_USE_SCANOUT;
++	if (!combo && (resolved_format == DRM_FORMAT_NV12 || resolved_format == DRM_FORMAT_NV21) &&
++	    (resolved_use_flags & camera_preview_use) == camera_preview_use &&
++	    !(resolved_use_flags & BO_USE_PROTECTED)) {
++		// MediaTek negotiates the stock NV21 layout, then requests the
++		// explicit format again when it dequeues the real preview buffers.
++		if (descriptor->droid_format == HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED &&
++		    !(descriptor->droid_usage & GRALLOC_USAGE_HW_VIDEO_ENCODER))
++			resolved_format = DRM_FORMAT_NV21;
++
++		// When direct scanout is unavailable, the compositor can sample
++		// the unprotected camera preview as a texture.
++		resolved_use_flags &= ~BO_USE_SCANOUT;
+ 		combo = drv_get_combination(drv_.get(), resolved_format, resolved_use_flags);
+ 	}
+ 	if (!combo)
