@@ -1,0 +1,26 @@
+--- a/drivers/watchdog/mtk_wdt.c
++++ b/drivers/watchdog/mtk_wdt.c
+@@ -43,6 +43,9 @@
+ #define WDT_RST_RELOAD		0x1971
+ 
+ #define WDT_STATUS		0x0c
++#define WDT_NONRST_REG2		0x24
++#define WDT_STAGE_MASK		GENMASK(31, 29)
++#define WDT_STAGE_KERNEL	(3U << 29)
+ 
+ #define WDT_MODE		0x00
+ #define WDT_MODE_EN		(1 << 0)
+@@ -422,6 +425,13 @@
+ 		return PTR_ERR(mtk_wdt->wdt_base);
+ 
+ 	if (of_machine_is_compatible("onn,t402aa")) {
++		u32 stage = readl(mtk_wdt->wdt_base + WDT_NONRST_REG2);
++
++		/* Match the stage normally marked by MediaTek's watchdog kicker. */
++		writel((stage & ~WDT_STAGE_MASK) | WDT_STAGE_KERNEL,
++		       mtk_wdt->wdt_base + WDT_NONRST_REG2);
++		dev_info(dev, "t402aa watchdog boot stage: %#x -> %#x\n", stage,
++			 readl(mtk_wdt->wdt_base + WDT_NONRST_REG2));
+ 		dev_info(dev, "t402aa watchdog at entry: mode=%#x length=%#x status=%#x\n",
+ 			 readl(mtk_wdt->wdt_base + WDT_MODE),
+ 			 readl(mtk_wdt->wdt_base + WDT_LENGTH),
