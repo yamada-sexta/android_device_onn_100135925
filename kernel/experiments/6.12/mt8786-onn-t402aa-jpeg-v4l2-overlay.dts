@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/memory/mt6768-larb-port.h>
+#include <dt-bindings/power/mt6768-power.h>
+
+&{/venc_jpg@17030000} {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 245 IRQ_TYPE_LEVEL_LOW>;
+	power-domains = <&scpsys MT6768_POWER_DOMAIN_VENC>;
+	iommus = <&iommu M4U_PORT_JPGENC_RDMA>, <&iommu M4U_PORT_JPGENC_BSDMA>;
+};
