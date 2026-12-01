@@ -1,0 +1,84 @@
+--- a/mdp_def_ex.h
++++ b/mdp_def_ex.h
+@@ -105,6 +105,11 @@
+ 	struct cmdqSecDataStruct secData;
+ };
+ 
++/* The stock MT6768 request stops before the donor's MTEE fields. */
++#define CMDQ_MDP_STOCK_SUBMIT_SIZE (offsetof(struct mdp_submit, secData) + \
++                                  offsetof(struct cmdqSecDataStruct, mtee))
++static_assert(CMDQ_MDP_STOCK_SUBMIT_SIZE == 0x150);
++
+ struct mdp_read_v1 {
+ 	uint32_t count;
+ 	/* [OUT] values output buffer */
+@@ -160,6 +165,8 @@
+ 
+ #define CMDQ_IOCTL_ASYNC_EXEC _IOW(CMDQ_IOCTL_MAGIC_NUMBER, 20, \
+ 	struct mdp_submit)
++#define CMDQ_IOCTL_ASYNC_EXEC_STOCK \
++    _IOC(_IOC_WRITE, CMDQ_IOCTL_MAGIC_NUMBER, 20, CMDQ_MDP_STOCK_SUBMIT_SIZE)
+ #define CMDQ_IOCTL_ASYNC_WAIT _IOR(CMDQ_IOCTL_MAGIC_NUMBER, 21, \
+ 	struct mdp_wait)
+ 
+--- a/mdp_driver.c
++++ b/mdp_driver.c
+@@ -1018,8 +1018,9 @@
+ 		status = cmdq_driver_ioctl_notify_engine(param);
+ 		break;
+ 	case CMDQ_IOCTL_ASYNC_EXEC:
++	case CMDQ_IOCTL_ASYNC_EXEC_STOCK:
+ 		CMDQ_MSG("ioctl CMDQ_IOCTL_ASYNC_EXEC\n");
+-		status = mdp_ioctl_async_exec(pf, param);
++		status = mdp_ioctl_async_exec(pf, param, _IOC_SIZE(code));
+ 		break;
+ 	case CMDQ_IOCTL_ASYNC_WAIT:
+ 		CMDQ_MSG("ioctl CMDQ_IOCTL_ASYNC_WAIT\n");
+@@ -1070,6 +1071,7 @@
+ 	case CMDQ_IOCTL_QUERY_DTS:
+ 	case CMDQ_IOCTL_NOTIFY_ENGINE:
+ 	case CMDQ_IOCTL_ASYNC_EXEC:
++	case CMDQ_IOCTL_ASYNC_EXEC_STOCK:
+ 	case CMDQ_IOCTL_ASYNC_WAIT:
+ 	case CMDQ_IOCTL_ALLOC_READBACK_SLOTS:
+ 	case CMDQ_IOCTL_FREE_READBACK_SLOTS:
+--- a/mdp_ioctl_ex.c
++++ b/mdp_ioctl_ex.c
+@@ -842,7 +842,7 @@
+ 
+ #define CMDQ_MAX_META_COUNT 0x100000
+ 
+-s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
++s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param, size_t submit_size)
+ {
+ 	struct mdp_submit user_job = {0};
+ 	struct task_private desc_private = {0};
+@@ -860,7 +860,7 @@
+ 		goto done;
+ 	}
+ 
+-	if (copy_from_user(&user_job, (void *)param, sizeof(user_job))) {
++	if (copy_from_user(&user_job, (void *)param, submit_size)) {
+ 		CMDQ_ERR("copy mdp_submit from user fail\n");
+ 		kfree(mapping_job);
+ 		status = -EFAULT;
+@@ -977,7 +977,7 @@
+ 	list_add_tail(&mapping_job->list_entry, &job_mapping_list);
+ 	mutex_unlock(&mdp_job_mapping_list_mutex);
+ 
+-	if (copy_to_user((void *)param, &user_job, sizeof(user_job))) {
++	if (copy_to_user((void *)param, &user_job, submit_size)) {
+ 		CMDQ_ERR("CMDQ_IOCTL_ASYNC_EXEC copy_to_user failed\n");
+ 		status = -EFAULT;
+ 		goto done;
+--- a/mdp_ioctl_ex.h
++++ b/mdp_ioctl_ex.h
+@@ -11,7 +11,7 @@
+ 
+ extern int gMdpRegMSBSupport;
+ 
+-s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param);
++s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param, size_t submit_size);
+ s32 mdp_ioctl_async_wait(unsigned long param);
+ s32 mdp_ioctl_alloc_readback_slots(void *fp, unsigned long param);
+ s32 mdp_ioctl_free_readback_slots(void *fp, unsigned long param);
