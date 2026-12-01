@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 
-/* Route the active-low stock BTIF and CONSYS lines through the polarity controller. */
+/* Route the active-low stock radio lines through the polarity controller. */
 &{/btif@1100c000} {
 	interrupt-parent = <&sysirq>;
 	interrupts = <GIC_SPI 133 IRQ_TYPE_LEVEL_LOW>,
@@ -13,4 +13,9 @@
 	interrupts = <GIC_SPI 284 IRQ_TYPE_LEVEL_LOW>,
 		     <GIC_SPI 78 IRQ_TYPE_LEVEL_LOW>,
 		     <GIC_SPI 287 IRQ_TYPE_EDGE_RISING>;
+};
+
+&wifi {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 285 IRQ_TYPE_LEVEL_LOW>;
 };
