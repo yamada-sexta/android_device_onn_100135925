@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+
+/* Translate the stock per-controller AP and CCU channel properties. */
+&i2c2 {
+    clock-div = <5>;
+    ch-offset-i2c = <0x100>;
+    ch-offset-ccu = <0x200>;
+};
+
+&i2c3 {
+    clock-div = <5>;
+    ch-offset-i2c = <0x100>;
+    ch-offset-ccu = <0x200>;
+};
+
+&i2c4 {
+    clock-div = <5>;
+    ch-offset-i2c = <0x100>;
+    ch-offset-ccu = <0x200>;
+};

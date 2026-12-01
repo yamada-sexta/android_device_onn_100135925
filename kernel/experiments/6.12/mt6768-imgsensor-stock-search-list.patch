@@ -1,0 +1,23 @@
+--- a/Kbuild
++++ b/Kbuild
+@@ -15,3 +15,4 @@
+ ccflags-y += -I$(vendor_imgsensor)/src/common/v1/sc202cs_mipi_raw \
+   -I$(vendor_imgsensor)/src/common/v1/sc202cs_mipi_sub_raw -I$(vendor_imgsensor)/src/common/v1/sc520cs_mipi_raw
+ ccflags-y += -include $(src)/t402aa-sensors.h
++ccflags-y += -DT402AA_IMGSENSOR_SEARCH_LIST='"sc202cs_mipi_raw sc520cs_mipi_raw sc202cs_mipi_sub_raw"'
+--- a/v1/imgsensor.c
++++ b/v1/imgsensor.c
+@@ -495,8 +495,12 @@
+ #define TOSTRING(value)           #value
+ #define STRINGIZE(stringizedName) TOSTRING(stringizedName)
+ 
++#ifndef T402AA_IMGSENSOR_SEARCH_LIST
++#define T402AA_IMGSENSOR_SEARCH_LIST CONFIG_CUSTOM_KERNEL_IMGSENSOR
++#endif
++
+ 	char *psensor_list_config = NULL, *psensor_list = NULL;
+-	char *sensor_configs = STRINGIZE(CONFIG_CUSTOM_KERNEL_IMGSENSOR);
++	const char *sensor_configs = STRINGIZE(T402AA_IMGSENSOR_SEARCH_LIST);
+ 
+ 	static int orderedSearchList[MAX_NUM_OF_SUPPORT_SENSOR] = {-1};
+ 	static bool get_search_list = true;
