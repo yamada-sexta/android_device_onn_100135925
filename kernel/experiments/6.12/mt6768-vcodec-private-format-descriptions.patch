@@ -1,0 +1,20 @@
+--- a/mtk_vcodec_dec.c
++++ b/mtk_vcodec_dec.c
+@@ -1759,6 +1759,7 @@
+ 	fmt = &mtk_vdec_formats[i];
+ 
+ 	f->pixelformat = fmt->fourcc;
++	snprintf(f->description, sizeof(f->description), "%p4cc", &f->pixelformat);
+ 	f->flags = 0;
+ 	memset(f->reserved, 0, sizeof(f->reserved));
+ 
+--- a/mtk_vcodec_enc.c
++++ b/mtk_vcodec_enc.c
+@@ -590,6 +590,7 @@
+ 		if (j == f->index) {
+ 			fmt = &mtk_venc_formats[i];
+ 			f->pixelformat = fmt->fourcc;
++			snprintf(f->description, sizeof(f->description), "%p4cc", &f->pixelformat);
+ 			memset(f->reserved, 0, sizeof(f->reserved));
+ 			return 0;
+ 		}
