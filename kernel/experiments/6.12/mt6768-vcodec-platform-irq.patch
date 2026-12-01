@@ -1,0 +1,113 @@
+--- a/mtk_vcodec_dec_drv.c
++++ b/mtk_vcodec_dec_drv.c
+@@ -287,13 +287,6 @@
+ 			i, dev->dec_reg_base[i]);
+ 	}
+ 
+-	res = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
+-	if (res == NULL) {
+-		dev_err(&pdev->dev, "failed to get irq resource");
+-		ret = -ENOENT;
+-		goto err_res;
+-	}
+-
+ 	ret = mtk_vcodec_dec_irq_setup(pdev, dev);
+ 	if (ret)
+ 		goto err_res;
+--- a/mtk_vcodec_enc_drv.c
++++ b/mtk_vcodec_enc_drv.c
+@@ -281,13 +281,6 @@
+ 			i, dev->enc_reg_base[i]);
+ 	}
+ 
+-	res = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
+-	if (res == NULL) {
+-		dev_err(&pdev->dev, "failed to get irq resource");
+-		ret = -ENOENT;
+-		goto err_res;
+-	}
+-
+ 	ret = mtk_vcodec_enc_irq_setup(pdev, dev);
+ 	if (ret)
+ 		goto err_res;
+--- a/mt6768/mtk_vcodec_intr.c
++++ b/mt6768/mtk_vcodec_intr.c
+@@ -189,48 +189,45 @@
+ 
+ 
+ int mtk_vcodec_dec_irq_setup(struct platform_device *pdev,
+-	struct mtk_vcodec_dev *dev)
+-{
+-#ifndef FPGA_INTERRUPT_API_DISABLE
+-	int ret = 0;
+-
+-	dev->dec_irq[0] = platform_get_irq(pdev, 0);
+-	ret = devm_request_irq(&pdev->dev, dev->dec_irq[0],
+-		mtk_vcodec_dec_irq_handler, 0, pdev->name, dev);
+-	if (ret) {
+-		mtk_v4l2_debug(1, "Failed to install dev->dec_irq %d (%d)",
+-				dev->dec_irq[0],
+-				ret);
+-		return -1;
+-	}
+-	disable_irq(dev->dec_irq[0]);
++				   struct mtk_vcodec_dev *dev)
++{
++#ifndef FPGA_INTERRUPT_API_DISABLE
++	int irq, ret;
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++
++	ret = devm_request_irq(&pdev->dev, irq, mtk_vcodec_dec_irq_handler,
++			       IRQF_NO_AUTOEN, pdev->name, dev);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret, "cannot request codec IRQ\n");
++
++	dev->dec_irq[0] = irq;
+ #endif
+ 	return 0;
+-
+ }
+ EXPORT_SYMBOL(mtk_vcodec_dec_irq_setup);
+ 
+ 
+ int mtk_vcodec_enc_irq_setup(struct platform_device *pdev,
+-	struct mtk_vcodec_dev *dev)
+-{
+-#ifndef FPGA_INTERRUPT_API_DISABLE
+-	int ret = 0;
+-
+-	dev->enc_irq = platform_get_irq(pdev, 0);
+-	ret = devm_request_irq(&pdev->dev, dev->enc_irq,
+-						   mtk_vcodec_enc_irq_handler,
+-						   0, pdev->name, dev);
+-	if (ret) {
+-		mtk_v4l2_debug(1, "Failed to install dev->enc_irq %d (%d)",
+-				dev->enc_irq,
+-				ret);
+-		return -1;
+-	}
+-	disable_irq(dev->enc_irq);
++				   struct mtk_vcodec_dev *dev)
++{
++#ifndef FPGA_INTERRUPT_API_DISABLE
++	int irq, ret;
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++
++	ret = devm_request_irq(&pdev->dev, irq, mtk_vcodec_enc_irq_handler,
++			       IRQF_NO_AUTOEN, pdev->name, dev);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret, "cannot request codec IRQ\n");
++
++	dev->enc_irq = irq;
+ #endif
+ 	return 0;
+-
+ }
+ EXPORT_SYMBOL(mtk_vcodec_enc_irq_setup);
+ 

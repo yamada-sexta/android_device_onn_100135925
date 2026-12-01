@@ -1,0 +1,399 @@
+--- a/drivers/memory/mtk-smi.c
++++ b/drivers/memory/mtk-smi.c
+@@ -16,12 +16,19 @@
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/soc/mediatek/mtk_sip_svc.h>
++#include <linux/spinlock.h>
+ #include <soc/mediatek/smi.h>
+ #include <dt-bindings/memory/mt2701-larb-port.h>
+ #include <dt-bindings/memory/mtk-memory-port.h>
+ 
+ /* SMI COMMON */
+ #define SMI_L1LEN			0x100
++#define SMI_L1ARB(port)			(0x104 + (port) * 4)
++#define SMI_L1ARB_BWL_MASK		GENMASK(13, 0)
++#define SMI_L1ARB_OSTDL_EN		BIT(14)
++#define SMI_L1ARB_OSTDL_RD		GENMASK(22, 16)
++#define SMI_L1ARB_OSTDL_WR		GENMASK(30, 24)
++#define SMI_COMMON_LARB_NR_MAX		8
+ 
+ #define SMI_L1_ARB			0x200
+ #define SMI_BUS_SEL			0x220
+@@ -47,6 +54,8 @@
+ 
+ #define SMI_LARB_SW_FLAG		0x40
+ #define SMI_LARB_SW_FLAG_1		0x1
++#define SMI_LARB_DISABLE_ULTRA		0x70
++#define SMI_LARB_BW_THRT_EN		BIT(3)
+ 
+ #define SMI_LARB_OSTDL_PORT		0x200
+ #define SMI_LARB_OSTDL_PORTx(id)	(SMI_LARB_OSTDL_PORT + (((id) & 0x1f) << 2))
+@@ -120,12 +129,46 @@
+ #define MTK_SMI_COM_GALS_REQ_CLK_NR	MTK_SMI_CLK_NR_MAX
+ #define MTK_SMI_SUB_COM_GALS_REQ_CLK_NR 3
+ 
++static const u32 mt6768_common_bwl[] = {
++	0x1ba5, 0x1000, 0x15d3, 0x1000, 0x1000,
++};
++
++static const u8 mt6768_larb_ostd[][SMI_LARB_PORT_NR_MAX] = {
++	{0x1f, 0x1f, 0x1f, 0x7, 0x7, 0x4, 0x4, 0x1f},
++	{0x9, 0x9, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1, 0x6},
++	{0xc, 0x1, 0x4, 0x4, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1},
++	{0x16, 0x14, 0x2, 0x2, 0x2, 0x2, 0x4, 0x2, 0x2, 0x2, 0x2,
++	 0x2, 0x4, 0x4, 0x4, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2},
++	{0x3, 0x1, 0x1, 0x1, 0x1, 0x5, 0x3, 0x1, 0x1, 0x1, 0x6},
++};
++
++static const struct mtk_smi_reg_pair mt6768_common_init[] = {
++	{ SMI_L1LEN, 0xb },
++	{ 0x228, 0x30c30c }, /* write arbitration weight */
++	{ SMI_DCM, 0x4fd },
++	{ 0x308, 0x30c30c }, /* read/write ultra weights for both channels */
++	{ 0x310, 0x30c30c },
++	{ 0x318, 0x30c30c },
++	{ 0x320, 0x30c30c },
++	{ SMI_DUMMY, 0x1 },
++	{}
++};
++
++struct mtk_smi_qos {
++	spinlock_t lock;
++	bool online;
++};
++
+ struct mtk_smi_common_plat {
+ 	enum mtk_smi_type	type;
+ 	bool			has_gals;
++	bool			has_p2_ostdl;
++	const u32		*bwl;
++	unsigned int		bwl_count;
+ 	u32			bus_sel; /* Balance some larbs to enter mmu0 or mmu1 */
+ 
+ 	const struct mtk_smi_reg_pair	*init;
++	unsigned int			init_count;
+ };
+ 
+ struct mtk_smi_larb_gen {
+@@ -147,6 +190,8 @@
+ 	};
+ 	struct device			*smi_common_dev; /* for sub common */
+ 	const struct mtk_smi_common_plat *plat;
++	struct mtk_smi_qos		qos;
++	u32				bwl[SMI_COMMON_LARB_NR_MAX];
+ };
+ 
+ struct mtk_smi_larb { /* larb: local arbiter */
+@@ -157,6 +202,9 @@
+ 	int				larbid;
+ 	u32				*mmu;
+ 	unsigned char			*bank;
++	u8				ostd[SMI_LARB_PORT_NR_MAX];
++	u32				hrt_valid;
++	u32				hrt_ports;
+ };
+ 
+ static int
+@@ -167,12 +215,18 @@
+ 	unsigned int         i;
+ 
+ 	for (i = 0; i < MTK_LARB_NR_MAX; i++) {
+-		if (dev == larb_mmu[i].dev) {
+-			larb->larbid = i;
+-			larb->mmu = &larb_mmu[i].mmu;
+-			larb->bank = larb_mmu[i].bank;
+-			return 0;
++		if (dev != larb_mmu[i].dev)
++			continue;
++		if (of_device_is_compatible(dev->of_node, "mediatek,mt6768-smi-larb")) {
++			if (i >= ARRAY_SIZE(mt6768_larb_ostd))
++				return -EINVAL;
++			memcpy(larb->ostd, mt6768_larb_ostd[i], sizeof(larb->ostd));
+ 		}
++
++		larb->larbid = i;
++		larb->mmu = &larb_mmu[i].mmu;
++		larb->bank = larb_mmu[i].bank;
++		return 0;
+ 	}
+ 	return -ENODEV;
+ }
+@@ -425,6 +479,11 @@
+ 	.ostd		            = mtk_smi_larb_mt8188_ostd,
+ };
+ 
++static const struct mtk_smi_larb_gen mtk_smi_larb_mt6768 = {
++	.config_port = mtk_smi_larb_config_port_gen2_general,
++	.flags_general = MTK_SMI_FLAG_SW_FLAG,
++};
++
+ static const struct mtk_smi_larb_gen mtk_smi_larb_mt8192 = {
+ 	.config_port                = mtk_smi_larb_config_port_gen2_general,
+ };
+@@ -439,6 +498,7 @@
+ static const struct of_device_id mtk_smi_larb_of_ids[] = {
+ 	{.compatible = "mediatek,mt2701-smi-larb", .data = &mtk_smi_larb_mt2701},
+ 	{.compatible = "mediatek,mt2712-smi-larb", .data = &mtk_smi_larb_mt2712},
++	{.compatible = "mediatek,mt6768-smi-larb", .data = &mtk_smi_larb_mt6768},
+ 	{.compatible = "mediatek,mt6779-smi-larb", .data = &mtk_smi_larb_mt6779},
+ 	{.compatible = "mediatek,mt6795-smi-larb", .data = &mtk_smi_larb_mt8173},
+ 	{.compatible = "mediatek,mt8167-smi-larb", .data = &mtk_smi_larb_mt8167},
+@@ -549,6 +609,7 @@
+ 		return ret;
+ 
+ 	larb->smi.dev = dev;
++	spin_lock_init(&larb->smi.qos.lock);
+ 
+ 	ret = mtk_smi_device_link_common(dev, &larb->smi_common_dev);
+ 	if (ret < 0)
+@@ -576,6 +637,41 @@
+ 	component_del(&pdev->dev, &mtk_smi_larb_component_ops);
+ }
+ 
++static void mtk_smi_larb_write_hrt(struct mtk_smi_larb *larb, u32 port, bool hrt)
++{
++	void __iomem *thr = larb->base + SMI_LARB_NONSEC_CON(port);
++	void __iomem *ultra = larb->base + SMI_LARB_DISABLE_ULTRA;
++	u32 val;
++
++	val = readl_relaxed(ultra);
++	val = hrt ? val & ~BIT(port) : val | BIT(port);
++	writel_relaxed(val, ultra);
++
++	val = readl_relaxed(thr);
++	val = hrt ? val & ~SMI_LARB_BW_THRT_EN : val | SMI_LARB_BW_THRT_EN;
++	writel(val, thr);
++}
++
++static void mtk_smi_larb_restore_qos(struct mtk_smi_larb *larb)
++{
++	unsigned long flags;
++	int port;
++
++	if (larb->larb_gen != &mtk_smi_larb_mt6768)
++		return;
++
++	spin_lock_irqsave(&larb->smi.qos.lock, flags);
++	for (port = 0; port < ARRAY_SIZE(larb->ostd); port++) {
++		if (larb->ostd[port])
++			writel_relaxed(larb->ostd[port],
++				       larb->base + SMI_LARB_OSTDL_PORTx(port));
++		if (larb->hrt_valid & BIT(port))
++			mtk_smi_larb_write_hrt(larb, port, larb->hrt_ports & BIT(port));
++	}
++	larb->smi.qos.online = true;
++	spin_unlock_irqrestore(&larb->smi.qos.lock, flags);
++}
++
+ static int __maybe_unused mtk_smi_larb_resume(struct device *dev)
+ {
+ 	struct mtk_smi_larb *larb = dev_get_drvdata(dev);
+@@ -589,8 +685,14 @@
+ 	if (MTK_SMI_CAPS(larb->larb_gen->flags_general, MTK_SMI_FLAG_SLEEP_CTL))
+ 		mtk_smi_larb_sleep_ctrl_disable(larb);
+ 
+-	/* Configure the basic setting for this larb */
+-	return larb_gen->config_port(dev);
++	ret = larb_gen->config_port(dev);
++	if (ret) {
++		clk_bulk_disable_unprepare(larb->smi.clk_num, larb->smi.clks);
++		return ret;
++	}
++
++	mtk_smi_larb_restore_qos(larb);
++	return 0;
+ }
+ 
+ static int __maybe_unused mtk_smi_larb_suspend(struct device *dev)
+@@ -604,6 +706,9 @@
+ 			return ret;
+ 	}
+ 
++	spin_lock_irq(&larb->smi.qos.lock);
++	larb->smi.qos.online = false;
++	spin_unlock_irq(&larb->smi.qos.lock);
+ 	clk_bulk_disable_unprepare(larb->smi.clk_num, larb->smi.clks);
+ 	return 0;
+ }
+@@ -652,6 +757,10 @@
+ 	.type = MTK_SMI_GEN2,
+ 	.has_gals = true,
+ 	.bus_sel = F_MMU1_LARB(1) | F_MMU1_LARB(4),
++	.bwl = mt6768_common_bwl,
++	.bwl_count = ARRAY_SIZE(mt6768_common_bwl),
++	.init = mt6768_common_init,
++	.init_count = ARRAY_SIZE(mt6768_common_init),
+ };
+ 
+ static const struct mtk_smi_common_plat mtk_smi_common_mt6779 = {
+@@ -794,6 +903,10 @@
+ 			return ret;
+ 	}
+ 
++	spin_lock_init(&common->qos.lock);
++	if (common->plat->bwl)
++		memcpy(common->bwl, common->plat->bwl,
++		       common->plat->bwl_count * sizeof(common->bwl[0]));
+ 	pm_runtime_enable(dev);
+ 	platform_set_drvdata(pdev, common);
+ 	return 0;
+@@ -813,6 +926,8 @@
+ 	struct mtk_smi *common = dev_get_drvdata(dev);
+ 	const struct mtk_smi_reg_pair *init = common->plat->init;
+ 	u32 bus_sel = common->plat->bus_sel; /* default is 0 */
++	unsigned int count = common->plat->init_count ?: SMI_COMMON_INIT_REGS_NR;
++	unsigned long flags;
+ 	int ret, i;
+ 
+ 	ret = clk_bulk_prepare_enable(common->clk_num, common->clks);
+@@ -822,10 +937,15 @@
+ 	if (common->plat->type != MTK_SMI_GEN2)
+ 		return 0;
+ 
+-	for (i = 0; i < SMI_COMMON_INIT_REGS_NR && init && init[i].offset; i++)
++	for (i = 0; i < count && init && init[i].offset; i++)
+ 		writel_relaxed(init[i].value, common->base + init[i].offset);
+ 
+ 	writel(bus_sel, common->base + SMI_BUS_SEL);
++	spin_lock_irqsave(&common->qos.lock, flags);
++	for (i = 0; i < common->plat->bwl_count; i++)
++		writel_relaxed(common->bwl[i], common->base + SMI_L1ARB(i));
++	common->qos.online = true;
++	spin_unlock_irqrestore(&common->qos.lock, flags);
+ 	return 0;
+ }
+ 
+@@ -833,6 +953,9 @@
+ {
+ 	struct mtk_smi *common = dev_get_drvdata(dev);
+ 
++	spin_lock_irq(&common->qos.lock);
++	common->qos.online = false;
++	spin_unlock_irq(&common->qos.lock);
+ 	clk_bulk_disable_unprepare(common->clk_num, common->clks);
+ 	return 0;
+ }
+@@ -853,6 +976,108 @@
+ 	}
+ };
+ 
++static struct mtk_smi_larb *mtk_smi_qos_larb(struct device *dev)
++{
++	struct mtk_smi_larb *larb;
++
++	if (!dev || dev->driver != &mtk_smi_larb_driver.driver)
++		return NULL;
++	larb = dev_get_drvdata(dev);
++	if (!larb || larb->larb_gen != &mtk_smi_larb_mt6768)
++		return NULL;
++	return larb;
++}
++
++static struct mtk_smi *mtk_smi_qos_common(struct device *dev)
++{
++	struct mtk_smi_larb *larb = mtk_smi_qos_larb(dev);
++
++	if (!larb || larb->smi_common_dev->driver != &mtk_smi_common_driver.driver)
++		return NULL;
++	return dev_get_drvdata(larb->smi_common_dev);
++}
++
++void mtk_smi_common_bw_set(struct device *dev, u32 port, u32 val)
++{
++	struct mtk_smi *common = mtk_smi_qos_common(dev);
++	unsigned long flags;
++
++	if (!common || port >= common->plat->bwl_count)
++		return;
++
++	spin_lock_irqsave(&common->qos.lock, flags);
++	common->bwl[port] &= ~SMI_L1ARB_BWL_MASK;
++	common->bwl[port] |= val & SMI_L1ARB_BWL_MASK;
++	if (common->qos.online)
++		writel(common->bwl[port], common->base + SMI_L1ARB(port));
++	spin_unlock_irqrestore(&common->qos.lock, flags);
++}
++EXPORT_SYMBOL_GPL(mtk_smi_common_bw_set);
++
++void mtk_smi_common_ostdl_set(struct device *dev, u32 port, bool is_write, u32 val)
++{
++	struct mtk_smi *common = mtk_smi_qos_common(dev);
++	const u32 mask = is_write ? SMI_L1ARB_OSTDL_WR : SMI_L1ARB_OSTDL_RD;
++	unsigned long flags;
++	u32 bwl;
++
++	/* The MT6768 common block does not have per-direction OSTD limits. */
++	if (!common || !common->plat->has_p2_ostdl || port >= common->plat->bwl_count)
++		return;
++
++	spin_lock_irqsave(&common->qos.lock, flags);
++	bwl = common->bwl[port] & ~(mask | SMI_L1ARB_OSTDL_EN);
++	bwl |= (val << __ffs(mask)) & mask;
++	if ((bwl & SMI_L1ARB_OSTDL_WR) && (bwl & SMI_L1ARB_OSTDL_RD))
++		bwl |= SMI_L1ARB_OSTDL_EN;
++	common->bwl[port] = bwl;
++	if (common->qos.online)
++		writel_relaxed(bwl, common->base + SMI_L1ARB(port));
++	spin_unlock_irqrestore(&common->qos.lock, flags);
++}
++EXPORT_SYMBOL_GPL(mtk_smi_common_ostdl_set);
++
++void mtk_smi_larb_bw_set(struct device *dev, u32 port, u32 val)
++{
++	struct mtk_smi_larb *larb = mtk_smi_qos_larb(dev);
++	unsigned long flags;
++	u8 limit;
++
++	if (!larb || port >= SMI_LARB_PORT_NR_MAX || !larb->mmu)
++		return;
++	limit = mt6768_larb_ostd[larb->larbid][port];
++	if (!limit)
++		return;
++
++	spin_lock_irqsave(&larb->smi.qos.lock, flags);
++	larb->ostd[port] = val ? min(val, 40U) : limit;
++	if (larb->smi.qos.online)
++		writel(larb->ostd[port], larb->base + SMI_LARB_OSTDL_PORTx(port));
++	spin_unlock_irqrestore(&larb->smi.qos.lock, flags);
++}
++EXPORT_SYMBOL_GPL(mtk_smi_larb_bw_set);
++
++void mtk_smi_set_hrt_perm(struct device *dev, u32 port, bool hrt)
++{
++	struct mtk_smi_larb *larb = mtk_smi_qos_larb(dev);
++	unsigned long flags;
++
++	if (!larb || port >= SMI_LARB_PORT_NR_MAX || !larb->mmu ||
++	    !mt6768_larb_ostd[larb->larbid][port])
++		return;
++
++	spin_lock_irqsave(&larb->smi.qos.lock, flags);
++	larb->hrt_valid |= BIT(port);
++	if (hrt)
++		larb->hrt_ports |= BIT(port);
++	else
++		larb->hrt_ports &= ~BIT(port);
++	if (larb->smi.qos.online)
++		mtk_smi_larb_write_hrt(larb, port, hrt);
++	spin_unlock_irqrestore(&larb->smi.qos.lock, flags);
++}
++EXPORT_SYMBOL_GPL(mtk_smi_set_hrt_perm);
++
+ static struct platform_driver * const smidrivers[] = {
+ 	&mtk_smi_common_driver,
+ 	&mtk_smi_larb_driver,
+--- a/include/soc/mediatek/smi.h
++++ b/include/soc/mediatek/smi.h
+@@ -25,6 +25,11 @@
+ 	unsigned char  bank[32];
+ };
+ 
++void mtk_smi_common_bw_set(struct device *dev, u32 port, u32 val);
++void mtk_smi_common_ostdl_set(struct device *dev, u32 port, bool is_write, u32 val);
++void mtk_smi_larb_bw_set(struct device *dev, u32 port, u32 val);
++void mtk_smi_set_hrt_perm(struct device *dev, u32 port, bool hrt);
++
+ #endif
+ 
+ #endif

@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/ {
+	/* LK adds the legacy memory type and topology to this stock path. */
+	emi@10219000 {
+		compatible = "mediatek,emi";
+		reg = <0 0x10219000 0 0x1000>,
+		      <0 0x10226000 0 0x1000>,
+		      <0 0x1022d000 0 0x1000>,
+		      <0 0x10235000 0 0x1000>,
+		      <0 0x1020e000 0 0x1000>;
+	};
+};
+
+&iommu {
+	mediatek,larbs = <&smi_larb0 &smi_larb1 &smi_larb2 &smi_larb3 &smi_larb4>;
+};
+
+&smi_common {
+	operating-points-v2 = <&opp_table_mm>;
+	mmdvfs-dvfsrc-vcore-supply = <&dvfsrc_vcore>;
+};
+
+&smi_larb2 {
+	compatible = "mediatek,mt6768-smi-larb";
+	mediatek,smi = <&smi_common>;
+	/delete-property/ mediatek,smi-supply;
+};
+
+&smi_larb3 {
+	compatible = "mediatek,mt6768-smi-larb";
+	mediatek,smi = <&smi_common>;
+	/delete-property/ mediatek,smi-supply;
+};
