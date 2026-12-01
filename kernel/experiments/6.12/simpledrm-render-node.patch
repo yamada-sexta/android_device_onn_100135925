@@ -1,0 +1,11 @@
+--- a/drivers/gpu/drm/tiny/simpledrm.c
++++ b/drivers/gpu/drm/tiny/simpledrm.c
+@@ -1014,7 +1014,7 @@
+ 	.date			= DRIVER_DATE,
+ 	.major			= DRIVER_MAJOR,
+ 	.minor			= DRIVER_MINOR,
+-	.driver_features	= DRIVER_ATOMIC | DRIVER_GEM | DRIVER_MODESET,
++	.driver_features	= DRIVER_ATOMIC | DRIVER_GEM | DRIVER_MODESET | DRIVER_RENDER,
+ 	.fops			= &simpledrm_fops,
+ };
+ 
