@@ -1,0 +1,186 @@
+--- a/vcu/mtk_vcu.c
++++ b/vcu/mtk_vcu.c
+@@ -225,6 +225,7 @@
+ 	struct gce_cmdq_obj cmdq_buff;
+ 	struct mtk_vcu *vcu_ptr;
+ 	struct cmdq_pkt *pkt_ptr;
++	struct mbox_chan *clock_chan;
+ 	struct mtk_vcu_queue *vcu_queue;
+ };
+ 
+@@ -846,40 +847,20 @@
+ 	}
+ }
+ 
+-static void vcu_gce_flush_callback(struct cmdq_cb_data data)
+-{
+-	int i, j;
+-	struct gce_callback_data *buff;
+-	struct mtk_vcu *vcu;
+-	unsigned int core_id;
+-	int gce_order;
+-
+-	buff = (struct gce_callback_data *)data.data;
+-	i = (buff->cmdq_buff.codec_type == VCU_VDEC) ? VCU_VDEC : VCU_VENC;
+-	core_id = buff->cmdq_buff.core_id;
+-
+-	vcu = buff->vcu_ptr;
+-	j = vcu_gce_get_inst_id(buff->cmdq_buff.gce_handle);
+-
+-	if (j < 0) {
+-		pr_info("[VCU] flush_callback get_inst_id fail!!%d\n", j);
+-		return;
+-	}
+-
+-	atomic_inc(&vcu->gce_info[j].flush_done);
+-	atomic_dec(&vcu->gce_info[j].flush_pending);
+-
+-	mutex_lock(&vcu->vcu_gce_mutex[i]);
+-	if (i == VCU_VENC) {
+-		venc_encode_pmqos_gce_end(vcu->gce_info[j].v4l2_ctx, core_id,
+-				vcu->gce_job_cnt[i][core_id].counter);
+-	}
+-	if (atomic_dec_and_test(&vcu->gce_job_cnt[i][core_id]) &&
+-		j >= 0 &&
+-		vcu->gce_info[j].v4l2_ctx != NULL){
+-		if (i == VCU_VENC) {
+-			venc_encode_unprepare(vcu->gce_info[j].v4l2_ctx,
+-				buff->cmdq_buff.core_id, &vcu->flags[i]);
++static void vcu_gce_finish_core(struct mtk_vcu *vcu,
++				struct gce_callback_data *buff, int codec_type, int gce_idx,
++				unsigned int core_id)
++{
++	mutex_lock(&vcu->vcu_gce_mutex[codec_type]);
++	if (codec_type == VCU_VENC) {
++		venc_encode_pmqos_gce_end(vcu->gce_info[gce_idx].v4l2_ctx, core_id,
++				vcu->gce_job_cnt[codec_type][core_id].counter);
++	}
++	if (atomic_dec_and_test(&vcu->gce_job_cnt[codec_type][core_id]) &&
++		vcu->gce_info[gce_idx].v4l2_ctx != NULL){
++		if (codec_type == VCU_VENC) {
++			venc_encode_unprepare(vcu->gce_info[gce_idx].v4l2_ctx,
++				buff->cmdq_buff.core_id, &vcu->flags[codec_type]);
+ #if defined(CONFIG_MTK_SEC_VIDEO_PATH_SUPPORT)
+ #if !(IS_ENABLED(CONFIG_MACH_MT6768) || IS_ENABLED(CONFIG_MACH_MT6779) ||\
+ IS_ENABLED(CONFIG_MACH_MT6785) || IS_ENABLED(CONFIG_MACH_MT8168))
+@@ -888,11 +869,39 @@
+ 				(buff->cmdq_buff.secure == 3));
+ #endif
+ #endif
+-			venc_unlock(vcu->gce_info[j].v4l2_ctx,
++			venc_unlock(vcu->gce_info[gce_idx].v4l2_ctx,
+ 				buff->cmdq_buff.core_id);
+ 		}
+ 	}
+-	mutex_unlock(&vcu->vcu_gce_mutex[i]);
++	mutex_unlock(&vcu->vcu_gce_mutex[codec_type]);
++}
++
++static void vcu_gce_flush_callback(struct cmdq_cb_data data)
++{
++	int i, j;
++	struct gce_callback_data *buff;
++	struct mtk_vcu *vcu;
++	unsigned int core_id;
++	int gce_order;
++
++	buff = (struct gce_callback_data *)data.data;
++	i = (buff->cmdq_buff.codec_type == VCU_VDEC) ? VCU_VDEC : VCU_VENC;
++	core_id = buff->cmdq_buff.core_id;
++
++	vcu = buff->vcu_ptr;
++	if (buff->clock_chan)
++		cmdq_mbox_disable(buff->clock_chan);
++	j = vcu_gce_get_inst_id(buff->cmdq_buff.gce_handle);
++
++	if (j < 0) {
++		pr_info("[VCU] flush_callback get_inst_id fail!!%d\n", j);
++		return;
++	}
++
++	atomic_inc(&vcu->gce_info[j].flush_done);
++	atomic_dec(&vcu->gce_info[j].flush_pending);
++
++	vcu_gce_finish_core(vcu, buff, i, j, core_id);
+ 
+ 	gce_order = buff->cmdq_buff.flush_order % GCE_PENDING_CNT;
+ 	vcu_gce_release_used_pages(&vcu->gce_info[j].used_pages[gce_order]);
+@@ -1017,6 +1026,7 @@
+ 
+ 	buff.vcu_ptr = vcu;
+ 	buff.vcu_queue = q;
++	buff.clock_chan = buff.cmdq_buff.secure ? NULL : cl->chan;
+ 
+ 	while (vcu_ptr->is_entering_suspend == 1) {
+ 		suspend_block_cnt++;
+@@ -1039,6 +1049,11 @@
+ 	time_check_end(100, strlen(vcodec_param_string));
+ 
+ 	time_check_start();
++	ret = down_interruptible(&vcu->gce_info[gce_idx].buff_sem[gce_order]);
++	if (ret) {
++		mutex_unlock(&vcu->gce_cmds_mutex[codec_type]);
++		return -ERESTARTSYS;
++	}
+ 	mutex_lock(&vcu->vcu_gce_mutex[codec_type]);
+ 
+ 	if (buff.cmdq_buff.codec_type == VCU_VENC) {
+@@ -1063,6 +1078,7 @@
+ 			if (ret) {
+ 				venc_unlock(vcu->gce_info[gce_idx].v4l2_ctx, core_id);
+ 				mutex_unlock(&vcu->vcu_gce_mutex[codec_type]);
++				up(&vcu->gce_info[gce_idx].buff_sem[gce_order]);
+ 				mutex_unlock(&vcu->gce_cmds_mutex[codec_type]);
+ 				return ret;
+ 			}
+@@ -1082,7 +1098,10 @@
+ 	pkt_ptr = cmdq_pkt_create(cl);
+ 	if (IS_ERR_OR_NULL(pkt_ptr)) {
+ 		pr_info("[VCU] cmdq_pkt_create fail\n");
+-		pkt_ptr = NULL;
++		vcu_gce_finish_core(vcu, &buff, codec_type, gce_idx, core_id);
++		mutex_unlock(&vcu->gce_cmds_mutex[codec_type]);
++		up(&vcu->gce_info[gce_idx].buff_sem[gce_order]);
++		return pkt_ptr ? PTR_ERR(pkt_ptr) : -ENOMEM;
+ 	}
+ 	buff.pkt_ptr = pkt_ptr;
+ 
+@@ -1142,11 +1161,6 @@
+ 			cmds->dma_offset[i], cmds->dma_size[i]);
+ 	}
+ 
+-	ret = down_interruptible(&vcu_ptr->gce_info[gce_idx].buff_sem[gce_order]);
+-	if (ret < 0) {
+-		mutex_unlock(&vcu->gce_cmds_mutex[codec_type]);
+-		return -ERESTARTSYS;
+-	}
+ 	memcpy(&vcu_ptr->gce_info[gce_idx].buff[gce_order], &buff, sizeof(buff));
+ 
+ 	pkt_ptr->err_cb.cb =
+@@ -1160,16 +1174,23 @@
+ 		buff.cmdq_buff.gce_handle, ret, gce_idx);
+ 	mutex_unlock(&vcu->gce_cmds_mutex[codec_type]);
+ 
+-	/* flush cmd async */
++	/* The extended provider requires a clock reference until completion. */
++	if (buff.clock_chan)
++		cmdq_mbox_enable(buff.clock_chan);
++	atomic_inc(&vcu_ptr->gce_info[gce_idx].flush_pending);
+ 	ret = cmdq_pkt_flush_threaded(pkt_ptr,
+ 		vcu_gce_flush_callback, (void *)&vcu_ptr->gce_info[gce_idx].buff[gce_order]);
+ 
+ 	if (ret < 0) {
+ 		pr_info("[VCU] cmdq flush fail pkt %p\n", pkt_ptr);
++		atomic_dec(&vcu_ptr->gce_info[gce_idx].flush_pending);
++		if (buff.clock_chan)
++			cmdq_mbox_disable(buff.clock_chan);
++		vcu_gce_finish_core(vcu, &buff, codec_type, gce_idx, core_id);
+ 		vcu_gce_release_used_pages(&vcu->gce_info[gce_idx].used_pages[gce_order]);
++		cmdq_pkt_destroy(pkt_ptr);
+ 		up(&vcu_ptr->gce_info[gce_idx].buff_sem[gce_order]);
+-	} else
+-		atomic_inc(&vcu_ptr->gce_info[gce_idx].flush_pending);
++	}
+ 	time_check_end(100, strlen(vcodec_param_string));
+ 
+ 	return ret;

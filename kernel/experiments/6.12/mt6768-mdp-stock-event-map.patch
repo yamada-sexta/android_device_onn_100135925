@@ -1,0 +1,293 @@
+--- /dev/null
++++ b/t402aa-mdp-stock-events.h
+@@ -0,0 +1,128 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef T402AA_MDP_STOCK_EVENTS_H
++#define T402AA_MDP_STOCK_EVENTS_H
++
++/* Stock CMDQ v3 event enums to t402aa GCE tokens, plus one for zero. */
++static const u16 t402aa_mdp_stock_event_tokens[CMDQ_MAX_HW_EVENT_COUNT] = {
++	[0] = 0 + 1, /* mdp_rdma0_sof */
++	[2] = 2 + 1, /* mdp_rsz0_sof */
++	[3] = 3 + 1, /* mdp_rsz1_sof */
++	[6] = 6 + 1, /* mdp_tdshp0_sof */
++	[8] = 4 + 1, /* mdp_wdma_sof */
++	[10] = 5 + 1, /* mdp_wrot0_sof */
++	[16] = 7 + 1, /* disp_ovl0_sof */
++	[18] = 8 + 1, /* disp_2l_ovl0_sof */
++	[20] = 9 + 1, /* disp_rdma0_sof */
++	[23] = 10 + 1, /* disp_wdma0_sof */
++	[26] = 11 + 1, /* disp_color0_sof */
++	[29] = 12 + 1, /* disp_ccorr0_sof */
++	[32] = 13 + 1, /* disp_aal0_sof */
++	[35] = 14 + 1, /* disp_gamma0_sof */
++	[38] = 15 + 1, /* disp_dither0_sof */
++	[41] = 19 + 1, /* disp_pwm0_sof */
++	[53] = 20 + 1, /* mdp_rdma0_frame_done */
++	[55] = 22 + 1, /* mdp_rsz0_frame_done */
++	[56] = 23 + 1, /* mdp_rsz1_frame_done */
++	[59] = 26 + 1, /* mdp_tdshp0_frame_done */
++	[61] = 25 + 1, /* mdp_wdma_frame_done */
++	[64] = 24 + 1, /* mdp_wrot0_write_frame_done */
++	[68] = 24 + 1, /* mdp_wrot0_write_frame_done */
++	[74] = 27 + 1, /* disp_ovl0_frame_done */
++	[76] = 28 + 1, /* disp_2l_ovl0_frame_done */
++	[78] = 30 + 1, /* disp_rdma0_frame_done */
++	[81] = 31 + 1, /* disp_wdma0_frame_done */
++	[84] = 32 + 1, /* disp_color0_frame_done */
++	[87] = 33 + 1, /* disp_ccorr0_frame_done */
++	[90] = 34 + 1, /* disp_aal0_frame_done */
++	[93] = 35 + 1, /* disp_gamma0_frame_done */
++	[96] = 36 + 1, /* disp_dither0_frame_done */
++	[103] = 37 + 1, /* disp_dsi0_frame_done */
++	[117] = 130 + 1, /* stream_done_0 */
++	[118] = 131 + 1, /* stream_done_1 */
++	[119] = 132 + 1, /* stream_done_2 */
++	[120] = 133 + 1, /* stream_done_3 */
++	[121] = 134 + 1, /* stream_done_4 */
++	[122] = 135 + 1, /* stream_done_5 */
++	[123] = 136 + 1, /* stream_done_6 */
++	[124] = 137 + 1, /* stream_done_7 */
++	[125] = 138 + 1, /* stream_done_8 */
++	[126] = 139 + 1, /* stream_done_9 */
++	[133] = 140 + 1, /* buf_underrun_event_0 */
++	[137] = 141 + 1, /* dsi0_te_event */
++	[138] = 141 + 1, /* dsi0_te_event */
++	[142] = 16 + 1, /* disp_dsi0_sof */
++	[154] = 142 + 1, /* dsi0_irq_event */
++	[155] = 143 + 1, /* dsi0_done_event */
++	[158] = 147 + 1, /* disp_wdma0_rst_done */
++	[160] = 149 + 1, /* mdp_wrot0_rst_done */
++	[162] = 148 + 1, /* mdp_wdma_rst_done */
++	[163] = 151 + 1, /* mdp_rdma0_rst_done */
++	[221] = 257 + 1, /* dip_cq_thread0_frame_done */
++	[222] = 258 + 1, /* dip_cq_thread1_frame_done */
++	[223] = 259 + 1, /* dip_cq_thread2_frame_done */
++	[224] = 260 + 1, /* dip_cq_thread3_frame_done */
++	[225] = 261 + 1, /* dip_cq_thread4_frame_done */
++	[226] = 262 + 1, /* dip_cq_thread5_frame_done */
++	[227] = 263 + 1, /* dip_cq_thread6_frame_done */
++	[228] = 264 + 1, /* dip_cq_thread7_frame_done */
++	[229] = 265 + 1, /* dip_cq_thread8_frame_done */
++	[230] = 266 + 1, /* dip_cq_thread9_frame_done */
++	[231] = 267 + 1, /* dip_cq_thread10_frame_done */
++	[232] = 268 + 1, /* dip_cq_thread11_frame_done */
++	[233] = 269 + 1, /* dip_cq_thread12_frame_done */
++	[234] = 270 + 1, /* dip_cq_thread13_frame_done */
++	[235] = 271 + 1, /* dip_cq_thread14_frame_done */
++	[236] = 272 + 1, /* dip_cq_thread15_frame_done */
++	[237] = 273 + 1, /* dip_cq_thread16_frame_done */
++	[238] = 274 + 1, /* dip_cq_thread17_frame_done */
++	[239] = 275 + 1, /* dip_cq_thread18_frame_done */
++	[241] = 276 + 1, /* dve_frame_done */
++	[242] = 277 + 1, /* wmf_frame_done */
++	[246] = 278 + 1, /* rsc_frame_done */
++	[252] = 291 + 1, /* jpgenc_done */
++	[256] = 292 + 1, /* venc_mb_done */
++	[257] = 293 + 1, /* venc_128byte_cnt_done */
++	[259] = 322 + 1, /* isp_frame_done_b */
++	[261] = 323 + 1, /* camsv_0_pass1_done */
++	[263] = 324 + 1, /* camsv_1_pass1_done */
++	[264] = 325 + 1, /* camsv_2_pass1_done */
++	[266] = 326 + 1, /* tsf_done */
++	[269] = 327 + 1, /* seninf_0_fifo_full */
++	[270] = 328 + 1, /* seninf_1_fifo_full */
++	[271] = 329 + 1, /* seninf_2_fifo_full */
++	[272] = 330 + 1, /* seninf_3_fifo_full */
++	[273] = 331 + 1, /* seninf_4_fifo_full */
++	[274] = 332 + 1, /* seninf_5_fifo_full */
++	[275] = 333 + 1, /* seninf_6_fifo_full */
++	[276] = 334 + 1, /* seninf_7_fifo_full */
++	[288] = 17 + 1, /* disp_rsz0_sof */
++	[292] = 29 + 1, /* disp_rsz0_frame_done */
++	[294] = 152 + 1, /* disp_ovl0_frame_rst_done_pusle */
++	[313] = 898 + 1, /* dsi0_te_from_infra */
++	[330] = 1 + 1, /* mdp_ccorr0_sof */
++	[331] = 21 + 1, /* mdp_ccorr0_frame_done */
++	[332] = 18 + 1, /* img_dl_relay_sof */
++	[364] = 289 + 1, /* venc_frame_done */
++	[365] = 290 + 1, /* venc_pause_done */
++	[366] = 257 + 1, /* dip_cq_thread0_frame_done */
++	[367] = 258 + 1, /* dip_cq_thread1_frame_done */
++	[368] = 259 + 1, /* dip_cq_thread2_frame_done */
++	[369] = 260 + 1, /* dip_cq_thread3_frame_done */
++	[370] = 261 + 1, /* dip_cq_thread4_frame_done */
++	[371] = 262 + 1, /* dip_cq_thread5_frame_done */
++	[372] = 263 + 1, /* dip_cq_thread6_frame_done */
++	[373] = 264 + 1, /* dip_cq_thread7_frame_done */
++	[374] = 265 + 1, /* dip_cq_thread8_frame_done */
++	[375] = 266 + 1, /* dip_cq_thread9_frame_done */
++	[376] = 267 + 1, /* dip_cq_thread10_frame_done */
++	[377] = 268 + 1, /* dip_cq_thread11_frame_done */
++	[378] = 269 + 1, /* dip_cq_thread12_frame_done */
++	[379] = 270 + 1, /* dip_cq_thread13_frame_done */
++	[380] = 271 + 1, /* dip_cq_thread14_frame_done */
++	[381] = 272 + 1, /* dip_cq_thread15_frame_done */
++	[382] = 273 + 1, /* dip_cq_thread16_frame_done */
++	[383] = 274 + 1, /* dip_cq_thread17_frame_done */
++	[384] = 275 + 1, /* dip_cq_thread18_frame_done */
++};
++
++#endif /* T402AA_MDP_STOCK_EVENTS_H */
+--- a/cmdq_record.c
++++ b/cmdq_record.c
+@@ -7,6 +7,7 @@
+ #include <linux/vmalloc.h>
+ 
+ #include "cmdq_record.h"
++#include "t402aa-mdp-stock-events.h"
+ #include "cmdq_reg.h"
+ #include "cmdq_virtual.h"
+ #include "cmdq_helper_ext.h"
+@@ -1721,10 +1722,30 @@
+ #define CMDQ_WFE_WAIT		BIT(15)
+ #define CMDQ_WFE_WAIT_VALUE	0x1
+ 
++/*
++ * The stock MDP ioctl uses the CMDQ v3 event namespace. Translate only
++ * hardware events supplied by that ABI; software token IDs stay literal.
++ */
++static s32 cmdq_get_user_event_op_id(bool stock_events, enum cmdq_event event)
++{
++	u16 token;
++
++	if (!stock_events || event < 0 || event >= CMDQ_MAX_HW_EVENT_COUNT)
++		return cmdq_get_event_op_id(event);
++
++	token = t402aa_mdp_stock_event_tokens[event];
++	if (!token) {
++		CMDQ_ERR("Invalid t402aa stock event:%d\n", event);
++		return -EINVAL;
++	}
++
++	return token - 1;
++}
++
+ s32 cmdq_op_wait_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event)
+-{
+-	s32 arg_a = cmdq_get_event_op_id(event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events)
++{
++	s32 arg_a = cmdq_get_user_event_op_id(stock_events, event);
+ 	u32 arg_b;
+ 	s32 err;
+ 
+@@ -1748,9 +1769,9 @@
+ }
+ 
+ s32 cmdq_op_wait_no_clear_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event)
+-{
+-	s32 arg_a = cmdq_get_event_op_id(event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events)
++{
++	s32 arg_a = cmdq_get_user_event_op_id(stock_events, event);
+ 	u32 arg_b;
+ 	s32 err;
+ 
+@@ -1773,9 +1794,9 @@
+ }
+ 
+ s32 cmdq_op_clear_event_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event)
+-{
+-	s32 arg_a = cmdq_get_event_op_id(event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events)
++{
++	s32 arg_a = cmdq_get_user_event_op_id(stock_events, event);
+ 	s32 err;
+ 
+ 	if (arg_a < 0 || arg_a >= CMDQ_EVENT_MAX || !cmd_buf || !handle)
+@@ -1790,9 +1811,9 @@
+ }
+ 
+ s32 cmdq_op_set_event_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event)
+-{
+-	s32 arg_a = cmdq_get_event_op_id(event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events)
++{
++	s32 arg_a = cmdq_get_user_event_op_id(stock_events, event);
+ 	u32 arg_b;
+ 	s32 err;
+ 
+@@ -1808,9 +1829,9 @@
+ }
+ 
+ s32 cmdq_op_acquire_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event)
+-{
+-	s32 arg_a = cmdq_get_event_op_id(event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events)
++{
++	s32 arg_a = cmdq_get_user_event_op_id(stock_events, event);
+ 	u32 arg_b;
+ 	s32 err;
+ 
+--- a/cmdq_record.h
++++ b/cmdq_record.h
+@@ -284,15 +284,15 @@
+ 	struct cmdq_command_buffer *cmd_buf, u32 addr,
+ 	CMDQ_VARIABLE value, u32 mask);
+ s32 cmdq_op_wait_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events);
+ s32 cmdq_op_wait_no_clear_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events);
+ s32 cmdq_op_clear_event_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events);
+ s32 cmdq_op_set_event_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events);
+ s32 cmdq_op_acquire_ex(struct cmdqRecStruct *handle,
+-	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event);
++	struct cmdq_command_buffer *cmd_buf, enum cmdq_event event, bool stock_events);
+ s32 cmdq_op_write_from_reg_ex(struct cmdqRecStruct *handle,
+ 	struct cmdq_command_buffer *cmd_buf, u32 write_reg, u32 from_reg);
+ s32 cmdq_handle_flush_cmd_buf(struct cmdqRecStruct *handle,
+--- a/mdp_ioctl_ex.c
++++ b/mdp_ioctl_ex.c
+@@ -56,6 +56,7 @@
+ static u64 job_mapping_idx = 1;
+ static struct list_head job_mapping_list;
+ struct mdp_job_mapping {
++	bool stock_events;
+ 	u64 id;
+ 	struct cmdqRecStruct *job;
+ 	struct list_head list_entry;
+@@ -607,19 +608,19 @@
+ 		break;
+ 	}
+ 	case CMDQ_MOP_WAIT:
+-		status = cmdq_op_wait_ex(handle, cmd_buf, meta->event);
++		status = cmdq_op_wait_ex(handle, cmd_buf, meta->event, mapping_job->stock_events);
+ 		break;
+ 	case CMDQ_MOP_WAIT_NO_CLEAR:
+-		status = cmdq_op_wait_no_clear_ex(handle, cmd_buf, meta->event);
++		status = cmdq_op_wait_no_clear_ex(handle, cmd_buf, meta->event, mapping_job->stock_events);
+ 		break;
+ 	case CMDQ_MOP_CLEAR:
+-		status = cmdq_op_clear_event_ex(handle, cmd_buf, meta->event);
++		status = cmdq_op_clear_event_ex(handle, cmd_buf, meta->event, mapping_job->stock_events);
+ 		break;
+ 	case CMDQ_MOP_SET:
+-		status = cmdq_op_set_event_ex(handle, cmd_buf, meta->event);
++		status = cmdq_op_set_event_ex(handle, cmd_buf, meta->event, mapping_job->stock_events);
+ 		break;
+ 	case CMDQ_MOP_ACQUIRE:
+-		status = cmdq_op_acquire_ex(handle, cmd_buf, meta->event);
++		status = cmdq_op_acquire_ex(handle, cmd_buf, meta->event, mapping_job->stock_events);
+ 		break;
+ 	case CMDQ_MOP_WRITE_FROM_REG:
+ 	{
+@@ -895,6 +896,7 @@
+ 		goto done;
+ 	}
+ 
++	mapping_job->stock_events = of_machine_is_compatible("onn,t402aa");
+ 	desc_private.node_private_data = pf->private_data;
+ 	status = cmdq_mdp_handle_setup(&user_job, &desc_private, handle);
+ 	if (status < 0) {
