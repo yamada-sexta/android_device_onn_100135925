@@ -1,0 +1,12 @@
+--- a/drivers/power/supply/mediatek/charger/upm6910.c
++++ b/drivers/power/supply/mediatek/charger/upm6910.c
+@@ -1838,6 +1838,9 @@
+ 		}
+ 		return 0;
+ 	}
++	case POWER_SUPPLY_PROP_TYPE:
++		val->intval = READ_ONCE(upm->psy_desc.type);
++		return 0;
+ 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+ 		ret = upm6910_read_vbus(upm, &val->intval);
+ 		if (!ret)

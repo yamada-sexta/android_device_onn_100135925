@@ -1,0 +1,140 @@
+--- a/drivers/power/supply/mtk_charger.h
++++ b/drivers/power/supply/mtk_charger.h
+@@ -312,6 +312,7 @@
+ };
+ 
+ struct mtk_charger {
++	bool t402aa_charger;
+ 	struct platform_device *pdev;
+ 	struct charger_device *chg1_dev;
+ 	struct notifier_block chg1_nb;
+--- a/drivers/power/supply/mtk_charger.c
++++ b/drivers/power/supply/mtk_charger.c
+@@ -2569,6 +2569,22 @@
+ 	}
+ }
+ 
++static bool t402aa_charging_measurements_valid(struct mtk_charger *info)
++{
++	union power_supply_propval value;
++
++	if (power_supply_get_property(info->bat_psy, POWER_SUPPLY_PROP_PRESENT, &value) ||
++	    !value.intval)
++		return false;
++	if (power_supply_get_property(info->bat_psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &value) ||
++	    value.intval <= 0)
++		return false;
++	if (power_supply_get_property(info->bat_psy, POWER_SUPPLY_PROP_TEMP, &value))
++		return false;
++	info->battery_temp = value.intval / 10;
++	return get_vbus(info) > 0;
++}
++
+ static void charger_check_status(struct mtk_charger *info)
+ {
+ 	bool charging = true;
+@@ -2580,8 +2596,13 @@
+ 	if (get_charger_type(info) == POWER_SUPPLY_TYPE_UNKNOWN)
+ 		return;
+ 
++	thermal = &info->thermal;
++	if (info->t402aa_charger && !t402aa_charging_measurements_valid(info)) {
++		temperature = info->battery_temp;
++		charging = false;
++		goto stop_charging;
++	}
+ 	temperature = info->battery_temp;
+-	thermal = &info->thermal;
+ 	uisoc = get_uisoc(info);
+ 
+ 	info->setting.vbat_mon_en = true;
+@@ -3130,7 +3151,8 @@
+ 	bool charging = true;
+ 
+ 
+-	chg_psy = power_supply_get_by_name("primary_chg");
++	chg_psy = info->t402aa_charger ? info->chg_psy :
++		power_supply_get_by_name("primary_chg");
+ 
+ 	if (IS_ERR_OR_NULL(chg_psy)) {
+ 		chr_err("%s Couldn't get chg_psy\n", __func__);
+@@ -3149,6 +3171,8 @@
+ 			if (status.intval == POWER_SUPPLY_STATUS_NOT_CHARGING)
+ 				charging = false;
+ 		}
++		if (!info->t402aa_charger)
++			power_supply_put(chg_psy);
+ 	}
+ 	if (charging != info->is_charging)
+ 		power_supply_changed(info->psy1);
+@@ -4083,6 +4107,19 @@
+ 		return -ENOMEM;
+ 	platform_set_drvdata(pdev, info);
+ 	info->pdev = pdev;
++	info->t402aa_charger =
++		of_property_read_bool(pdev->dev.of_node, "onn,validated-charging-inputs");
++	if (info->t402aa_charger) {
++		info->chg_psy = devm_power_supply_get_by_phandle(&pdev->dev, "charger");
++		if (IS_ERR_OR_NULL(info->chg_psy))
++			return dev_err_probe(&pdev->dev, info->chg_psy ?
++				PTR_ERR(info->chg_psy) : -EPROBE_DEFER, "waiting for UPM6910D\n");
++		info->bat_psy = devm_power_supply_get_by_phandle(&pdev->dev, "gauge");
++		if (IS_ERR_OR_NULL(info->bat_psy))
++			return dev_err_probe(&pdev->dev, info->bat_psy ?
++				PTR_ERR(info->bat_psy) : -EPROBE_DEFER, "waiting for battery supply\n");
++		info->bc12_psy = info->chg_psy;
++	}
+ 
+ 	mtk_charger_parse_dt(info, &pdev->dev);
+ 
+@@ -4142,21 +4179,23 @@
+ 			&info->psy_cfg1);
+ 
+ 
+-	info->chg_psy = power_supply_get_by_name("primary_chg");
+-
+-	if (IS_ERR_OR_NULL(info->chg_psy))
+-		chr_err("%s: devm power fail to get chg_psy\n", __func__);
++	if (!info->t402aa_charger) {
++		info->chg_psy = power_supply_get_by_name("primary_chg");
++
++		if (IS_ERR_OR_NULL(info->chg_psy))
++			chr_err("%s: devm power fail to get chg_psy\n", __func__);
+ 
+ #if !IS_ENABLED(CONFIG_MTK_PLAT_POWER_6893)
+-	info->bc12_psy = power_supply_get_by_name("primary_chg");
+-	if (IS_ERR_OR_NULL(info->bc12_psy))
+-		chr_err("%s: devm power fail to get bc12_psy\n", __func__);
++		info->bc12_psy = power_supply_get_by_name("primary_chg");
++		if (IS_ERR_OR_NULL(info->bc12_psy))
++			chr_err("%s: devm power fail to get bc12_psy\n", __func__);
+ #endif
+ 
+-	info->bat_psy = devm_power_supply_get_by_phandle(&pdev->dev,
+-		"gauge");
+-	if (IS_ERR_OR_NULL(info->bat_psy))
+-		chr_err("%s: devm power fail to get bat_psy\n", __func__);
++		info->bat_psy = devm_power_supply_get_by_phandle(&pdev->dev,
++			"gauge");
++		if (IS_ERR_OR_NULL(info->bat_psy))
++			chr_err("%s: devm power fail to get bat_psy\n", __func__);
++	}
+ 
+ 	if (IS_ERR(info->psy1))
+ 		chr_err("register psy1 fail:%ld\n",
+--- a/drivers/power/supply/mtk_charger_intf.c
++++ b/drivers/power/supply/mtk_charger_intf.c
+@@ -300,6 +300,13 @@
+ 
+ 	if (info == NULL)
+ 		return 0;
++	if (info->t402aa_charger) {
++		union power_supply_propval vbus;
++
++		ret = power_supply_get_property(info->chg_psy,
++						POWER_SUPPLY_PROP_VOLTAGE_NOW, &vbus);
++		return ret < 0 ? ret : vbus.intval / 1000;
++	}
+ 	ret = charger_dev_get_vbus(info->chg1_dev, &vchr);
+ 	if (ret < 0) {
+ 		ret = get_pmic_vbus(info, &vchr);

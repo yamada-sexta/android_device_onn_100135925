@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: GPL-2.0-only OR MIT */
+
+&charger {
+	onn,validated-charging-inputs;
+	gauge = <&battery_manager>;
+	charger = <&t402aa_upm6910>;
+
+	/* The 6.12 framework calls its single-charger algorithm Basic. */
+	algorithm-name = "Basic";
+};

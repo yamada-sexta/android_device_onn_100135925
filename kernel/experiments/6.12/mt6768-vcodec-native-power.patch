@@ -1,0 +1,550 @@
+--- a/mt6768/mtk_vcodec_dec_pm.c
++++ b/mt6768/mtk_vcodec_dec_pm.c
+@@ -12,6 +12,9 @@
+ #include <linux/slab.h>
+ #include "smi_public.h"
+ #include "mtk_vcodec_dec_pm.h"
++#include <linux/of_platform.h>
++#include <linux/pm_runtime.h>
++
+ #include "mtk_vcodec_util.h"
+ #include "mtk_vcu.h"
+ 
+@@ -46,58 +49,41 @@
+ 	ctx->user_lock_hw = 1;
+ }
+ 
++static void vcodec_put_larb(void *larb)
++{
++	put_device(larb);
++}
++
+ int mtk_vcodec_init_dec_pm(struct mtk_vcodec_dev *mtkdev)
+ {
+-	int ret = 0;
+-#ifndef FPGA_PWRCLK_API_DISABLE
++	struct mtk_vcodec_pm *pm = &mtkdev->pm;
++	struct device *dev = &mtkdev->plat_dev->dev;
++	struct platform_device *larb;
+ 	struct device_node *node;
+-	struct platform_device *pdev;
+-	struct mtk_vcodec_pm *pm;
+-
+-	pdev = mtkdev->plat_dev;
+-	pm = &mtkdev->pm;
++	int ret;
++
++	pm->dev = dev;
+ 	pm->mtkdev = mtkdev;
+-	pm->chip_node = of_find_compatible_node(NULL,
+-		NULL, "mediatek,vdec_gcon");
+-	node = of_parse_phandle(pdev->dev.of_node, "mediatek,larb", 0);
+-	if (!node) {
+-		mtk_v4l2_err("of_parse_phandle mediatek,larb fail!");
+-		return -1;
+-	}
+-
+-	pdev = of_find_device_by_node(node);
+-	if (WARN_ON(!pdev)) {
+-		of_node_put(node);
+-		return -1;
+-	}
+-	pm->larbvdec = &pdev->dev;
+-	pdev = mtkdev->plat_dev;
+-	pm->dev = &pdev->dev;
+-
+-	if (pm->chip_node) {
+-
+-		pm->clk_MT_SCP_SYS_VDE =
+-			devm_clk_get(&pdev->dev, "MT_SCP_SYS_VDE");
+-		if (IS_ERR(pm->clk_MT_SCP_SYS_VDE)) {
+-			mtk_v4l2_err("[VCODEC][ERROR] Unable to devm_clk_get MT_SCP_SYS_VDE\n");
+-			return PTR_ERR(pm->clk_MT_SCP_SYS_VDE);
+-		}
+-		pm->clk_MT_SCP_SYS_DIS =
+-			devm_clk_get(&pdev->dev, "MT_SCP_SYS_DIS");
+-		if (IS_ERR(pm->clk_MT_SCP_SYS_DIS)) {
+-			mtk_v4l2_err("[VCODEC][ERROR] Unable to devm_clk_get MT_SCP_SYS_DIS\n");
+-			return PTR_ERR(pm->clk_MT_SCP_SYS_DIS);
+-		}
+-
+-		pm->clk_MT_CG_VDEC = devm_clk_get(&pdev->dev, "MT_CG_VDEC");
+-		if (IS_ERR(pm->clk_MT_CG_VDEC)) {
+-			mtk_v4l2_err("[VCODEC][ERROR] Unable to devm_clk_get MT_CG_VDEC\n");
+-			return PTR_ERR(pm->clk_MT_CG_VDEC);
+-		}
+-	} else
+-		mtk_v4l2_err("[VCODEC][ERROR] DTS went wrong...");
+-#endif
+-	return ret;
++	pm->clk_MT_CG_VDEC = devm_clk_get(dev, "MT_CG_VDEC");
++	if (IS_ERR(pm->clk_MT_CG_VDEC))
++		return dev_err_probe(dev, PTR_ERR(pm->clk_MT_CG_VDEC),
++				     "codec gate unavailable\n");
++
++	node = of_parse_phandle(dev->of_node, "mediatek,larb", 0);
++	if (!node)
++		return dev_err_probe(dev, -EINVAL, "missing larb supplier\n");
++
++	larb = of_find_device_by_node(node);
++	of_node_put(node);
++	if (!larb)
++		return -EPROBE_DEFER;
++
++	pm->larbvdec = &larb->dev;
++	ret = devm_add_action_or_reset(dev, vcodec_put_larb, pm->larbvdec);
++	if (ret)
++		return ret;
++
++	return devm_pm_runtime_enable(dev);
+ }
+ 
+ void mtk_vcodec_release_dec_pm(struct mtk_vcodec_dev *dev)
+@@ -117,29 +103,37 @@
+ {
+ }
+ 
+-void mtk_vcodec_dec_clock_on(struct mtk_vcodec_pm *pm, int hw_id)
+-{
+-#ifndef FPGA_PWRCLK_API_DISABLE
++int mtk_vcodec_dec_clock_on(struct mtk_vcodec_pm *pm, int hw_id)
++{
+ 	int ret;
+ 
+-	smi_bus_prepare_enable(SMI_LARB1, "VDEC");
++	ret = pm_runtime_resume_and_get(pm->dev);
++	if (ret < 0)
++		return ret;
++
++	ret = pm_runtime_resume_and_get(pm->larbvdec);
++	if (ret < 0)
++		goto put_codec;
++
+ 	ret = clk_prepare_enable(pm->clk_MT_CG_VDEC);
+ 	if (ret)
+-		mtk_v4l2_err("clk_prepare_enable CG_VDEC fail %d", ret);
+-#endif
++		goto put_larb;
++
++	return 0;
++
++put_larb:
++	pm_runtime_put(pm->larbvdec);
++put_codec:
++	pm_runtime_put(pm->dev);
++	return ret;
+ }
+ 
+ void mtk_vcodec_dec_clock_off(struct mtk_vcodec_pm *pm, int hw_id)
+ {
+-#ifndef FPGA_PWRCLK_API_DISABLE
+-	struct mtk_vcodec_dev *dev;
+-
+-	dev = container_of(pm, struct mtk_vcodec_dev, pm);
+-	mtk_vdec_hw_break(dev, hw_id);
+-
++	mtk_vdec_hw_break(pm->mtkdev, hw_id);
+ 	clk_disable_unprepare(pm->clk_MT_CG_VDEC);
+-	smi_bus_disable_unprepare(SMI_LARB1, "VDEC");
+-#endif
++	pm_runtime_put(pm->larbvdec);
++	pm_runtime_put(pm->dev);
+ }
+ 
+ void mtk_vdec_hw_break(struct mtk_vcodec_dev *dev, int hw_id)
+--- a/mt6768/mtk_vcodec_dec_pm.h
++++ b/mt6768/mtk_vcodec_dec_pm.h
+@@ -17,7 +17,7 @@
+ 
+ void mtk_vcodec_dec_pw_on(struct mtk_vcodec_pm *pm, int hw_id);
+ void mtk_vcodec_dec_pw_off(struct mtk_vcodec_pm *pm, int hw_id);
+-void mtk_vcodec_dec_clock_on(struct mtk_vcodec_pm *pm, int hw_id);
++int mtk_vcodec_dec_clock_on(struct mtk_vcodec_pm *pm, int hw_id);
+ void mtk_vcodec_dec_clock_off(struct mtk_vcodec_pm *pm, int hw_id);
+ void mtk_vdec_hw_break(struct mtk_vcodec_dev *dev, int hw_id);
+ 
+--- a/mt6768/mtk_vcodec_enc_pm.c
++++ b/mt6768/mtk_vcodec_enc_pm.c
+@@ -10,6 +10,9 @@
+ //#include <soc/mediatek/smi.h>
+ 
+ #include "mtk_vcodec_enc_pm.h"
++#include <linux/of_platform.h>
++#include <linux/pm_runtime.h>
++
+ #include "mtk_vcodec_util.h"
+ #include "mtk_vcu.h"
+ #include "smi_public.h"
+@@ -39,58 +42,41 @@
+ 	ctx->async_mode = 0;
+ }
+ 
++static void vcodec_put_larb(void *larb)
++{
++	put_device(larb);
++}
++
+ int mtk_vcodec_init_enc_pm(struct mtk_vcodec_dev *mtkdev)
+ {
+-	int ret = 0;
+-#ifndef FPGA_PWRCLK_API_DISABLE
++	struct mtk_vcodec_pm *pm = &mtkdev->pm;
++	struct device *dev = &mtkdev->plat_dev->dev;
++	struct platform_device *larb;
+ 	struct device_node *node;
+-	struct platform_device *pdev;
+-	struct device *dev;
+-	struct mtk_vcodec_pm *pm;
+-
+-	pdev = mtkdev->plat_dev;
+-	pm = &mtkdev->pm;
+-	memset(pm, 0, sizeof(struct mtk_vcodec_pm));
++	int ret;
++
++	pm->dev = dev;
+ 	pm->mtkdev = mtkdev;
+-	pm->dev = &pdev->dev;
+-	dev = &pdev->dev;
+-
+-	pm->chip_node = of_find_compatible_node(NULL,
+-		NULL, "mediatek,venc_gcon");
++	pm->clk_MT_CG_VENC = devm_clk_get(dev, "MT_CG_VENC");
++	if (IS_ERR(pm->clk_MT_CG_VENC))
++		return dev_err_probe(dev, PTR_ERR(pm->clk_MT_CG_VENC),
++				     "codec gate unavailable\n");
++
+ 	node = of_parse_phandle(dev->of_node, "mediatek,larb", 0);
+-	if (!node) {
+-		mtk_v4l2_err("no mediatek,larb found");
+-		return -1;
+-	}
+-	pdev = of_find_device_by_node(node);
+-	if (!pdev) {
+-		mtk_v4l2_err("no mediatek,larb device found");
+-		return -1;
+-	}
+-	pm->larbvenc = &pdev->dev;
+-
+-	pdev = mtkdev->plat_dev;
+-	pm->dev = &pdev->dev;
+-
+-	pm->clk_MT_SCP_SYS_VEN = devm_clk_get(&pdev->dev, "MT_SCP_SYS_VEN");
+-	if (IS_ERR(pm->clk_MT_SCP_SYS_VEN)) {
+-		mtk_v4l2_err("[VCODEC][ERROR] Unable to devm_clk_get MT_SCP_SYS_VEN\n");
+-		return PTR_ERR(pm->clk_MT_SCP_SYS_VEN);
+-	}
+-
+-	pm->clk_MT_SCP_SYS_DIS = devm_clk_get(&pdev->dev, "MT_SCP_SYS_DIS");
+-	if (IS_ERR(pm->clk_MT_SCP_SYS_DIS)) {
+-		mtk_v4l2_err("[VCODEC][ERROR] Unable to devm_clk_get MT_SCP_SYS_DIS\n");
+-		return PTR_ERR(pm->clk_MT_SCP_SYS_DIS);
+-	}
+-
+-	pm->clk_MT_CG_VENC = devm_clk_get(&pdev->dev, "MT_CG_VENC");
+-	if (IS_ERR(pm->clk_MT_CG_VENC)) {
+-		mtk_v4l2_err("[VCODEC][ERROR] Unable to devm_clk_get MT_CG_VENC\n");
+-		ret = PTR_ERR(pm->clk_MT_CG_VENC);
+-	}
+-#endif
+-	return ret;
++	if (!node)
++		return dev_err_probe(dev, -EINVAL, "missing larb supplier\n");
++
++	larb = of_find_device_by_node(node);
++	of_node_put(node);
++	if (!larb)
++		return -EPROBE_DEFER;
++
++	pm->larbvenc = &larb->dev;
++	ret = devm_add_action_or_reset(dev, vcodec_put_larb, pm->larbvenc);
++	if (ret)
++		return ret;
++
++	return devm_pm_runtime_enable(dev);
+ }
+ 
+ void mtk_vcodec_release_enc_pm(struct mtk_vcodec_dev *mtkdev)
+@@ -104,28 +90,39 @@
+ {
+ }
+ 
+-void mtk_vcodec_enc_clock_on(struct mtk_vcodec_ctx *ctx, int core_id)
+-{
+-#ifndef FPGA_PWRCLK_API_DISABLE
++int mtk_vcodec_enc_clock_on(struct mtk_vcodec_ctx *ctx, int core_id)
++{
+ 	struct mtk_vcodec_pm *pm = &ctx->dev->pm;
+ 	int ret;
+ 
+-	smi_bus_prepare_enable(SMI_LARB4, "VENC");
++	ret = pm_runtime_resume_and_get(pm->dev);
++	if (ret < 0)
++		return ret;
++
++	ret = pm_runtime_resume_and_get(pm->larbvenc);
++	if (ret < 0)
++		goto put_codec;
++
+ 	ret = clk_prepare_enable(pm->clk_MT_CG_VENC);
+ 	if (ret)
+-		mtk_v4l2_err("clk_prepare_enable CG_VENC fail %d", ret);
+-#endif
++		goto put_larb;
++
++	return 0;
++
++put_larb:
++	pm_runtime_put(pm->larbvenc);
++put_codec:
++	pm_runtime_put(pm->dev);
++	return ret;
+ }
+ 
+ void mtk_vcodec_enc_clock_off(struct mtk_vcodec_ctx *ctx, int core_id)
+ {
+-#ifndef FPGA_PWRCLK_API_DISABLE
+ 	struct mtk_vcodec_pm *pm = &ctx->dev->pm;
+ 	clk_disable_unprepare(pm->clk_MT_CG_VENC);
+-	smi_bus_disable_unprepare(SMI_LARB4, "VENC");
+-#endif
+-}
+-
++	pm_runtime_put(pm->larbvenc);
++	pm_runtime_put(pm->dev);
++}
+ 
+ void mtk_prepare_venc_dvfs(void)
+ {
+--- a/mt6768/mtk_vcodec_enc_pm.h
++++ b/mt6768/mtk_vcodec_enc_pm.h
+@@ -16,7 +16,7 @@
+ void mtk_vcodec_release_enc_pm(struct mtk_vcodec_dev *dev);
+ void mtk_venc_deinit_ctx_pm(struct mtk_vcodec_ctx *ctx);
+ 
+-void mtk_vcodec_enc_clock_on(struct mtk_vcodec_ctx *ctx, int core_id);
++int mtk_vcodec_enc_clock_on(struct mtk_vcodec_ctx *ctx, int core_id);
+ void mtk_vcodec_enc_clock_off(struct mtk_vcodec_ctx *ctx, int core_id);
+ 
+ void mtk_prepare_venc_dvfs(void);
+--- a/vdec_drv_if.c
++++ b/vdec_drv_if.c
+@@ -71,8 +71,14 @@
+ 	}
+ #endif
+ 	if (!ctx->user_lock_hw) {
+-		mtk_vdec_lock(ctx, MTK_VDEC_CORE);
+-		mtk_vcodec_dec_clock_on(&ctx->dev->pm, MTK_VDEC_CORE);
++		ret = mtk_vdec_lock(ctx, MTK_VDEC_CORE);
++		if (ret)
++			return ret;
++		ret = mtk_vcodec_dec_clock_on(&ctx->dev->pm, MTK_VDEC_CORE);
++		if (ret) {
++			mtk_vdec_unlock(ctx, MTK_VDEC_CORE);
++			return ret;
++		}
+ 	}
+ 	ret = ctx->dec_if->init(ctx, &ctx->drv_handle);
+ 	if (!ctx->user_lock_hw) {
+@@ -107,8 +113,11 @@
+ 
+ 	if (ctx->drv_handle == 0)
+ 		return -EIO;
+-	if (!ctx->user_lock_hw)
+-		vdec_decode_prepare(ctx, MTK_VDEC_CORE);
++	if (!ctx->user_lock_hw) {
++		ret = vdec_decode_prepare(ctx, MTK_VDEC_CORE);
++		if (ret)
++			return ret;
++	}
+ 
+ 	ret = ctx->dec_if->decode(ctx->drv_handle, bs, fb, src_chg);
+ 
+@@ -178,38 +187,47 @@
+ 
+ void vdec_if_deinit(struct mtk_vcodec_ctx *ctx)
+ {
++	bool prepared = false;
++
+ 	if (ctx->drv_handle == 0)
+ 		return;
+ 	if (!ctx->user_lock_hw)
+-		vdec_decode_prepare(ctx, MTK_VDEC_CORE);
++		prepared = !vdec_decode_prepare(ctx, MTK_VDEC_CORE);
+ 
+ 	ctx->dec_if->deinit(ctx->drv_handle);
+ 
+-	if (!ctx->user_lock_hw)
++	if (prepared)
+ 		vdec_decode_unprepare(ctx, MTK_VDEC_CORE);
+ 
+ 	ctx->drv_handle = 0;
+ }
+ 
+-void vdec_decode_prepare(void *ctx_prepare,
+-	unsigned int hw_id)
+-{
+-	struct mtk_vcodec_ctx *ctx = (struct mtk_vcodec_ctx *)ctx_prepare;
++int vdec_decode_prepare(void *ctx_prepare, unsigned int hw_id)
++{
++	struct mtk_vcodec_ctx *ctx = ctx_prepare;
+ 	int ret;
+ 
+-	if (ctx == NULL || hw_id >= MTK_VDEC_HW_NUM)
+-		return;
++	if (!ctx || hw_id >= MTK_VDEC_HW_NUM || ctx->dev->dec_irq[hw_id] <= 0)
++		return -EINVAL;
+ 
+ 	mutex_lock(&ctx->hw_status);
+ 	mtk_vdec_pmqos_prelock(ctx, hw_id);
+ 	ret = mtk_vdec_lock(ctx, hw_id);
++	if (ret)
++		goto out;
++
++	ret = mtk_vcodec_dec_clock_on(&ctx->dev->pm, hw_id);
++	if (ret) {
++		mtk_vdec_unlock(ctx, hw_id);
++		goto out;
++	}
++
+ 	mtk_vcodec_set_curr_ctx(ctx->dev, ctx, hw_id);
+-	mtk_vcodec_dec_clock_on(&ctx->dev->pm, hw_id);
+-	if (ret == 0)
+-		enable_irq(ctx->dev->dec_irq[hw_id]);
++	enable_irq(ctx->dev->dec_irq[hw_id]);
+ 	mtk_vdec_pmqos_begin_frame(ctx, hw_id);
++out:
+ 	mutex_unlock(&ctx->hw_status);
+-
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(vdec_decode_prepare);
+ 
+--- a/vdec_drv_if.h
++++ b/vdec_drv_if.h
+@@ -102,7 +102,7 @@
+ 					  void *in);
+ 
+ 
+-void vdec_decode_prepare(void *ctx_prepare,
++int vdec_decode_prepare(void *ctx_prepare,
+ 	unsigned int hw_id);
+ void vdec_decode_unprepare(void *ctx_unprepare,
+ 	unsigned int hw_id);
+--- a/vdec_vcu_if.c
++++ b/vdec_vcu_if.c
+@@ -285,7 +285,7 @@
+ 		case VCU_IPIMSG_DEC_SET_PARAM_ACK:
+ 			break;
+ 		case VCU_IPIMSG_DEC_LOCK_LAT:
+-			vdec_decode_prepare(vcu->ctx, MTK_VDEC_LAT);
++			msg->status = vdec_decode_prepare(vcu->ctx, MTK_VDEC_LAT);
+ 			ret = 1;
+ 			break;
+ 		case VCU_IPIMSG_DEC_UNLOCK_LAT:
+@@ -293,7 +293,7 @@
+ 			ret = 1;
+ 			break;
+ 		case VCU_IPIMSG_DEC_LOCK_CORE:
+-			vdec_decode_prepare(vcu->ctx, MTK_VDEC_CORE);
++			msg->status = vdec_decode_prepare(vcu->ctx, MTK_VDEC_CORE);
+ 			ret = 1;
+ 			break;
+ 		case VCU_IPIMSG_DEC_UNLOCK_CORE:
+--- a/venc_drv_if.c
++++ b/venc_drv_if.c
+@@ -125,20 +125,26 @@
+ 	return ret;
+ }
+ 
+-void venc_encode_prepare(void *ctx_prepare,
++int venc_encode_prepare(void *ctx_prepare,
+ 	unsigned int core_id, unsigned long *flags)
+ {
+ 	struct mtk_vcodec_ctx *ctx = (struct mtk_vcodec_ctx *)ctx_prepare;
+ 
+-	if (ctx == NULL || core_id >= MTK_VENC_HW_NUM)
+-		return;
++	int ret;
++
++	if (!ctx || core_id >= MTK_VENC_HW_NUM)
++		return -EINVAL;
++
++	ret = mtk_vcodec_enc_clock_on(ctx, core_id);
++	if (ret)
++		return ret;
+ 
+ 	mtk_venc_pmqos_prelock(ctx, core_id);
+ 	spin_lock_irqsave(&ctx->dev->irqlock, *flags);
+ 	ctx->dev->curr_enc_ctx[0] = ctx;
+ 	spin_unlock_irqrestore(&ctx->dev->irqlock, *flags);
+-	mtk_vcodec_enc_clock_on(ctx, core_id);
+ 	mtk_venc_pmqos_begin_frame(ctx, core_id);
++	return 0;
+ }
+ EXPORT_SYMBOL_GPL(venc_encode_prepare);
+ 
+--- a/venc_drv_if.h
++++ b/venc_drv_if.h
+@@ -130,7 +130,7 @@
+ 				   struct venc_done_result *result);
+ 
+ 
+-void venc_encode_prepare(void *ctx_prepare,
++int venc_encode_prepare(void *ctx_prepare,
+ 		unsigned int core_id, unsigned long *flags);
+ void venc_encode_unprepare(void *ctx_unprepare,
+ 		unsigned int core_id, unsigned long *flags);
+--- a/venc_vcu_if.c
++++ b/venc_vcu_if.c
+@@ -166,7 +166,10 @@
+ 				vcu_get_gce_lock(vcu->dev, VCU_VENC);
+ 			}
+ 		}
+-		venc_encode_prepare(ctx, 0, &flags);
++		msg->status = venc_encode_prepare(ctx, 0, &flags) ?
++			VENC_IPI_MSG_STATUS_FAIL : VENC_IPI_MSG_STATUS_OK;
++		if (msg->status != VENC_IPI_MSG_STATUS_OK)
++			venc_unlock(ctx, 0);
+ 		vcu_put_gce_lock(vcu->dev, VCU_VENC);
+ 		ret = 1;
+ 		break;
+--- a/vcu/mtk_vcu.c
++++ b/vcu/mtk_vcu.c
+@@ -1028,8 +1028,14 @@
+ 	if (atomic_read(&vcu->gce_job_cnt[codec_type][core_id]) == 0 &&
+ 		vcu->gce_info[gce_idx].v4l2_ctx != NULL){
+ 		if (codec_type == VCU_VENC) {
+-			venc_encode_prepare(vcu->gce_info[gce_idx].v4l2_ctx,
++			ret = venc_encode_prepare(vcu->gce_info[gce_idx].v4l2_ctx,
+ 				core_id, &vcu->flags[codec_type]);
++			if (ret) {
++				venc_unlock(vcu->gce_info[gce_idx].v4l2_ctx, core_id);
++				mutex_unlock(&vcu->vcu_gce_mutex[codec_type]);
++				mutex_unlock(&vcu->gce_cmds_mutex[codec_type]);
++				return ret;
++			}
+ 		}
+ 	}
+ 	vcu_dbg_log("vcu gce_info[%d].v4l2_ctx %p\n",
+--- a/vcu/mtk_vcu.h
++++ b/vcu/mtk_vcu.h
+@@ -283,7 +283,7 @@
+ 		 struct vb2_buffer *dst_vb, unsigned long type);
+ int vcu_clear_codec_ctx(struct platform_device *pdev,
+ 		 void *codec_ctx, unsigned long type);
+-extern void venc_encode_prepare(void *ctx_prepare,
++extern int venc_encode_prepare(void *ctx_prepare,
+ 		unsigned int core_id, unsigned long *flags);
+ extern void venc_encode_unprepare(void *ctx_prepare,
+ 		unsigned int core_id, unsigned long *flags);
+--- a/mtk_vcodec_enc_drv.c
++++ b/mtk_vcodec_enc_drv.c
+@@ -24,8 +24,6 @@
+ #include "mtk_vcodec_util.h"
+ #include "mtk_vcu.h"
+ 
+-module_param(mtk_v4l2_dbg_level, int, S_IRUGO | S_IWUSR);
+-module_param(mtk_vcodec_dbg, bool, S_IRUGO | S_IWUSR);
+ 
+ static int fops_vcodec_open(struct file *file)
+ {
