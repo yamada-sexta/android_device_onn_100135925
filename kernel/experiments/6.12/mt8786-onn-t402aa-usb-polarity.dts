@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include "mt8786-onn-t402aa-usb.dts"
+
+/*
+ * LK's stock board routes these active-low inputs through INTPOL before GIC.
+ * Keep the donor's four-cell GIC specifiers for other devices.
+ */
+&usb {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&mmc0 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 100 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&mmc1 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 101 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&i2c0 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 105 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&i2c1 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 106 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&i2c2 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 107 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&i2c3 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 108 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&i2c4 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 109 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&i2c5 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 147 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&i2c6 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 148 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&i2c7 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_LOW>;
+};
+
+&i2c8 {
+	interrupt-parent = <&sysirq>;
+	interrupts = <GIC_SPI 111 IRQ_TYPE_LEVEL_LOW>;
+};

@@ -124,6 +124,8 @@ void _start(void)
 	unsigned int i;
 	int usb_bound = 0;
 	long tty = -1;
+	long watchdog;
+	unsigned int intervals;
 	char emmc_size[32];
 
 	mount_at("proc", "/proc");
@@ -140,11 +142,22 @@ void _start(void)
 	message[position++] = '\n';
 	message[position] = '\0';
 	write_text("/dev/kmsg", message);
+	watchdog = open_write("/dev/watchdog");
+	if (watchdog < 0) {
+		write_text("/dev/kmsg", "t402aa diagnostic could not open watchdog\n");
+		intervals = 8;
+	} else {
+		write_text("/dev/kmsg", "t402aa diagnostic opened watchdog\n");
+		intervals = 50;
+	}
+
 	configure_usb(product);
 	create_usb_tty();
 
 	// Retry binding as the MMC/PMIC and USB PHY probes settle.
-	for (i = 0; i < 50; i++) {
+	for (i = 0; i < intervals; i++) {
+		if (watchdog >= 0)
+			send_text(watchdog, "k");
 		if (!usb_bound)
 			usb_bound = write_text(GADGET "/UDC", "musb-hdrc") > 0 ||
 				    write_text(GADGET "/UDC", "musb-hdrc.0.auto") > 0;
@@ -152,6 +165,8 @@ void _start(void)
 			tty = open_write("/dev/ttyGS0");
 		if (tty >= 0) {
 			send_text(tty, message);
+			if (watchdog >= 0)
+				send_text(tty, "t402aa watchdog opened\n");
 			if (read_text("/sys/class/block/mmcblk0/size", emmc_size, sizeof(emmc_size)) > 0)
 				send_text(tty, "t402aa eMMC mmcblk0 present\n");
 		}
