@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+#include <dt-bindings/iio/mt635x-auxadc.h>
+
+&i2c5 {
+	t402aa_upm6910: charger@6b {
+		compatible = "upm,upm6910d";
+		reg = <0x6b>;
+		charger_name = "primary_chg";
+		upm,intr_gpio = <&pio 7 0>;
+		interrupt-parent = <&pio>;
+		interrupts = <7 IRQ_TYPE_NONE>;
+		io-channels = <&pmic_auxadc AUXADC_VCDT>;
+		io-channel-names = "pmic_vbus";
+	};
+};
+
+&battery_manager {
+	charger = <&t402aa_upm6910>;
+};
