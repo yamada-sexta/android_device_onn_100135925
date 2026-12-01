@@ -1,0 +1,2 @@
+; Temporary software-rendering trial. Mirrors AOSP's SwiftShader emulator permission.
+(allow system_server self (process (execmem)))
