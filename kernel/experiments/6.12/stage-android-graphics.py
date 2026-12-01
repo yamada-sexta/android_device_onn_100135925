@@ -111,7 +111,9 @@ def stage_image(build, source, stock, linker, out, composer_only):
         props += '\nro.hardware.vulkan=pastel\n'
     props += '\nvendor.hwc.backend_override=client\n'
     write(stage / 'build.prop', props)
+    # The overlaid HAL directories keep the stock labels used by passthrough discovery.
     contexts = ['/vendor(/.*)? u:object_r:vendor_file:s0',
+                '/vendor/lib(64)?/hw u:object_r:vendor_hal_file:s0',
                 '/vendor/etc(/.*)? u:object_r:vendor_configs_file:s0',
                 r'/vendor/t402aa-init\.rc u:object_r:vendor_configs_file:s0']
     contexts.extend(f'/vendor/{re.escape(path)} u:object_r:{kind}:s0'
