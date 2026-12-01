@@ -1,0 +1,23 @@
+--- a/dumb_driver.c
++++ b/dumb_driver.c
+@@ -75,4 +75,5 @@
+ INIT_DUMB_DRIVER(synaptics)
+ INIT_DUMB_DRIVER(udl)
++INIT_DUMB_DRIVER(simpledrm)
+ INIT_DUMB_DRIVER(vkms)
+ 
+--- a/drv.c
++++ b/drv.c
+@@ -53,4 +53,5 @@
+ extern const struct backend backend_komeda;
+ extern const struct backend backend_radeon;
++extern const struct backend backend_simpledrm;
+ extern const struct backend backend_rockchip;
+ extern const struct backend backend_sun4i_drm;
+@@ -81,5 +82,5 @@
+ 	&backend_meson,	    &backend_nouveau,	&backend_radeon,  &backend_rockchip,
+ 	&backend_sun4i_drm, &backend_synaptics, &backend_udl,	  &backend_virtgpu,
+-	&backend_vkms,	    &backend_mock
++	&backend_simpledrm, &backend_vkms,	 &backend_mock
+ };
+ 
