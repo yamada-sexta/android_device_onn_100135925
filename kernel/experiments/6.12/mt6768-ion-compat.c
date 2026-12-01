@@ -27,6 +27,7 @@
 #include <linux/scatterlist.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
+#include <linux/workqueue.h>
 #include <uapi/linux/dma-heap.h>
 
 MODULE_IMPORT_NS(DMA_BUF);
@@ -454,6 +455,9 @@ static LIST_HEAD(ion_buffers);
 static struct device *ion_m4u_dev;
 static atomic_t ion_client_seq = ATOMIC_INIT(1);
 
+static void ion_reap_idle_buffers(struct work_struct *work);
+static DECLARE_DELAYED_WORK(ion_reap_work, ion_reap_idle_buffers);
+
 static struct device *ion_get_m4u_dev_locked(void)
 {
 	static const char *const candidates[] = {
@@ -515,29 +519,92 @@ static struct ion_compat_buffer *ion_buf_get_or_create(struct dma_buf *dmabuf,
 	return buf;
 }
 
-static void ion_buf_put(struct ion_compat_buffer *buf)
+static void ion_buf_destroy(struct ion_compat_buffer *buf)
 {
-	struct dma_buf_attachment *attach = NULL;
-	struct sg_table *sgt = NULL;
-	struct dma_buf *dmabuf = NULL;
+	if (buf->attach && buf->sgt)
+		dma_buf_unmap_attachment_unlocked(buf->attach, buf->sgt, DMA_BIDIRECTIONAL);
+	if (buf->attach)
+		dma_buf_detach(buf->dmabuf, buf->attach);
+	dma_buf_put(buf->dmabuf);
+	kfree(buf);
+}
+
+static void ion_destroy_buffer_list(struct list_head *buffers)
+{
+	struct ion_compat_buffer *buf, *next;
+
+	list_for_each_entry_safe(buf, next, buffers, link) {
+		list_del(&buf->link);
+		ion_buf_destroy(buf);
+	}
+}
+
+static void ion_reap_idle_buffers(struct work_struct *work)
+{
+	struct ion_compat_buffer *buf, *next;
+	LIST_HEAD(expired);
+	bool retry = false;
 
 	mutex_lock(&ion_global_lock);
-	if (--buf->refcnt == 0) {
-		list_del(&buf->link);
-		attach = buf->attach;
-		sgt = buf->sgt;
-		dmabuf = buf->dmabuf;
-		kfree(buf);
+	list_for_each_entry_safe(buf, next, &ion_buffers, link) {
+		if (buf->refcnt)
+			continue;
+		if (file_count(buf->dmabuf->file) == 1)
+			list_move_tail(&buf->link, &expired);
+		else
+			retry = true;
 	}
+	if (retry)
+		schedule_delayed_work(&ion_reap_work, HZ);
 	mutex_unlock(&ion_global_lock);
 
-	if (dmabuf) {
-		if (attach && sgt)
-			dma_buf_unmap_attachment_unlocked(attach, sgt, DMA_BIDIRECTIONAL);
-		if (attach)
-			dma_buf_detach(dmabuf, attach);
-		dma_buf_put(dmabuf);
+	ion_destroy_buffer_list(&expired);
+}
+
+static void ion_buf_put(struct ion_compat_buffer *buf)
+{
+	mutex_lock(&ion_global_lock);
+	if (--buf->refcnt) {
+		mutex_unlock(&ion_global_lock);
+		return;
 	}
+
+	/*
+	 * The vendor HAL can free its temporary ION handle immediately after
+	 * fetching the IOVA. The camera or codec still owns the DMA-BUF and
+	 * uses that address asynchronously. Keep the mapping until the
+	 * bridge's reference is the last one left.
+	 */
+	if (buf->mapped && file_count(buf->dmabuf->file) > 1) {
+		pr_info_once("t402aa-ion-compat: retaining shared DMA-BUF mapping after ION handle close\n");
+		schedule_delayed_work(&ion_reap_work, HZ);
+		mutex_unlock(&ion_global_lock);
+		return;
+	}
+
+	list_del(&buf->link);
+	mutex_unlock(&ion_global_lock);
+	ion_buf_destroy(buf);
+}
+
+static bool ion_iova_range_valid(const struct sg_table *sgt, size_t size, dma_addr_t iova)
+{
+	struct scatterlist *sg;
+	u64 end = (u64)iova + size;
+	u64 next = iova;
+	unsigned int i;
+
+	if (end <= next || end > (1ULL << 32))
+		return false;
+
+	for_each_sgtable_dma_sg(sgt, sg, i) {
+		if (sg_dma_address(sg) != next || !sg_dma_len(sg))
+			return false;
+		next += sg_dma_len(sg);
+		if (next >= end)
+			return true;
+	}
+	return false;
 }
 
 static int ion_buf_ensure_iova(struct ion_compat_buffer *buf, dma_addr_t *iova_out)
@@ -580,9 +647,14 @@ static int ion_buf_ensure_iova(struct ion_compat_buffer *buf, dma_addr_t *iova_o
 	}
 
 	iova = sg_dma_address(sgt->sgl);
-	if (sgt->nents > 1)
-		pr_warn_ratelimited("t402aa-ion-compat: non-contiguous iova nents=%u len=%zu iova=%pad\n",
-				    sgt->nents, buf->size, &iova);
+	if (!ion_iova_range_valid(sgt, buf->size, iova)) {
+		dma_buf_unmap_attachment_unlocked(attach, sgt, DMA_BIDIRECTIONAL);
+		dma_buf_detach(buf->dmabuf, attach);
+		mutex_unlock(&ion_global_lock);
+		pr_warn_ratelimited("t402aa-ion-compat: no contiguous 32-bit IOVA for %zu bytes\n",
+				    buf->size);
+		return -ERANGE;
+	}
 
 	buf->attach = attach;
 	buf->sgt = sgt;
@@ -1353,13 +1425,17 @@ static int __init ion_compat_init(void)
 
 static void __exit ion_compat_exit(void)
 {
+	LIST_HEAD(expired);
+
 	misc_deregister(&ion_compat_misc);
+	cancel_delayed_work_sync(&ion_reap_work);
+
 	mutex_lock(&ion_global_lock);
-	if (ion_m4u_dev) {
-		put_device(ion_m4u_dev);
-		ion_m4u_dev = NULL;
-	}
+	list_splice_init(&ion_buffers, &expired);
 	mutex_unlock(&ion_global_lock);
+	ion_destroy_buffer_list(&expired);
+	if (ion_m4u_dev)
+		put_device(ion_m4u_dev);
 }
 
 module_init(ion_compat_init);
