@@ -1,0 +1,15 @@
+--- a/cros_gralloc/cros_gralloc_driver.cc
++++ b/cros_gralloc/cros_gralloc_driver.cc
+@@ -197,7 +197,11 @@
+ 		use_flags |= (BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN);
+ 	}
+ 
+-	drv_resolve_format_and_use_flags(drv_.get(), descriptor->drm_format, descriptor->use_flags,
++	/* MediaTek's camera HAL queries a single-row JPEG buffer with no usage flags. */
++	const bool camera_blob_query = descriptor->droid_format == HAL_PIXEL_FORMAT_BLOB &&
++				       descriptor->height == 1 && descriptor->droid_usage == 0;
++	const uint64_t allocation_flags = camera_blob_query ? BO_USE_LINEAR : descriptor->use_flags;
++	drv_resolve_format_and_use_flags(drv_.get(), descriptor->drm_format, allocation_flags,
+ 					 &resolved_format, &resolved_use_flags);
+ 
+ 	combo = drv_get_combination(drv_.get(), resolved_format, resolved_use_flags);

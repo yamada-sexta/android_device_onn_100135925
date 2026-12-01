@@ -1,0 +1,29 @@
+--- a/cros_gralloc/cros_gralloc_driver.cc
++++ b/cros_gralloc/cros_gralloc_driver.cc
+@@ -276,7 +276,15 @@
+ 		return -EINVAL;
+ 	}
+ 
+-	bo = drv_bo_create(drv_.get(), descriptor->width, descriptor->height, resolved_format,
++	/* MediaTek NV12_BLK decode surfaces use 32-line allocation tiles. */
++	const bool is_mtk_nv12_blk = descriptor->droid_format == 0x7f000001;
++	uint32_t backing_height = descriptor->height;
++	if (is_mtk_nv12_blk) {
++		if (backing_height > UINT32_MAX - 31)
++			return -EINVAL;
++		backing_height = (backing_height + 31) & ~31u;
++	}
++	bo = drv_bo_create(drv_.get(), descriptor->width, backing_height, resolved_format,
+ 			   resolved_use_flags);
+ 	if (!bo) {
+ 		ALOGE("Failed to create bo.");
+@@ -324,7 +332,8 @@
+ 	static std::atomic<uint32_t> next_buffer_id{ 1 };
+ 	hnd->id = next_buffer_id++;
+ 	hnd->width = drv_bo_get_width(bo);
+-	hnd->height = drv_bo_get_height(bo);
++	/* Mapper validation compares the handle against the client-visible descriptor. */
++	hnd->height = is_mtk_nv12_blk ? descriptor->height : drv_bo_get_height(bo);
+ 	hnd->format = drv_bo_get_format(bo);
+ 	hnd->tiling = drv_bo_get_tiling(bo);
+ 	hnd->format_modifier = drv_bo_get_format_modifier(bo);

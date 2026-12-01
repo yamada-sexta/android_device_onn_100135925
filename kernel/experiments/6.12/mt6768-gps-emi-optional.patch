@@ -1,0 +1,14 @@
+--- a/lna_ctrl/src/gps_lna_drv.c
++++ b/lna_ctrl/src/gps_lna_drv.c
+@@ -181,9 +181,11 @@
+ {
+ 	gps_stp_get_md_status(&pdev->dev);
+ 	gps_stp_get_pmic_status(&pdev->dev);
++#ifdef CONFIG_MTK_GPS_EMI
+ 	gps_emi_mpu_region_param_ready = 0;
+ 	if (gps_emi_get_reserved_memory(&pdev->dev) != -1)
+ 		gps_emi_mpu_region_param_ready = 1;
++#endif
+ 	g_gps_lna_pinctrl_ptr = devm_pinctrl_get(&pdev->dev);
+ 	if (IS_ERR(g_gps_lna_pinctrl_ptr))
+ 		GPS_INFO_FUNC("devm_pinctrl_get fail");
