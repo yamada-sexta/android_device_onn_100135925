@@ -1,0 +1,65 @@
+--- a/drivers/gpu/drm/mediatek/mtk_crtc.c
++++ b/drivers/gpu/drm/mediatek/mtk_crtc.c
+@@ -128,7 +128,7 @@
+ static void mtk_crtc_destroy(struct drm_crtc *crtc)
+ {
+ 	struct mtk_crtc *mtk_crtc = to_mtk_crtc(crtc);
+-	int i;
++	struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[0];
+ 
+ 	mtk_mutex_put(mtk_crtc->mutex);
+ #if IS_REACHABLE(CONFIG_MTK_CMDQ)
+@@ -139,12 +139,7 @@
+ 	}
+ #endif
+ 
+-	for (i = 0; i < mtk_crtc->ddp_comp_nr; i++) {
+-		struct mtk_ddp_comp *comp;
+-
+-		comp = mtk_crtc->ddp_comp[i];
+-		mtk_ddp_comp_unregister_vblank_cb(comp);
+-	}
++	mtk_ddp_comp_unregister_vblank_cb(comp);
+ 
+ 	drm_crtc_cleanup(crtc);
+ }
+@@ -1073,10 +1068,11 @@
+ 			if (comp->funcs->ctm_set)
+ 				has_ctm = true;
+ 		}
+-
+-		mtk_ddp_comp_register_vblank_cb(comp, mtk_crtc_ddp_irq,
+-						&mtk_crtc->base);
+-	}
++	}
++
++	/* enable_vblank and disable_vblank operate on the first component. */
++	mtk_ddp_comp_register_vblank_cb(mtk_crtc->ddp_comp[0], mtk_crtc_ddp_irq,
++					&mtk_crtc->base);
+ 
+ 	for (i = 0; i < mtk_crtc->ddp_comp_nr; i++)
+ 		num_comp_planes += mtk_crtc_num_comp_planes(mtk_crtc, i);
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -170,14 +170,15 @@
+ static irqreturn_t mtk_disp_ovl_irq_handler(int irq, void *dev_id)
+ {
+ 	struct mtk_disp_ovl *priv = dev_id;
+-
+-	/* Clear frame completion interrupt */
++	u32 status = readl(priv->regs + DISP_REG_OVL_INTSTA);
++
++	if (!status)
++		return IRQ_NONE;
++
+ 	writel(0x0, priv->regs + DISP_REG_OVL_INTSTA);
+ 
+-	if (!priv->vblank_cb)
+-		return IRQ_NONE;
+-
+-	priv->vblank_cb(priv->vblank_cb_data);
++	if ((status & OVL_FME_CPL_INT) && priv->vblank_cb)
++		priv->vblank_cb(priv->vblank_cb_data);
+ 
+ 	return IRQ_HANDLED;
+ }

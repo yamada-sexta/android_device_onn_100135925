@@ -1,0 +1,57 @@
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -9,6 +9,7 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/component.h>
++#include <linux/interrupt.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -160,6 +161,7 @@
+ struct mtk_disp_ovl {
+ 	struct drm_crtc			*crtc;
+ 	struct clk			*clk;
++	int				irq;
+ 	void __iomem			*regs;
+ 	struct cmdq_client_reg		cmdq_reg;
+ 	const struct mtk_disp_ovl_data	*data;
+@@ -207,13 +209,15 @@
+ 
+ 	writel(0x0, ovl->regs + DISP_REG_OVL_INTSTA);
+ 	writel_relaxed(OVL_FME_CPL_INT, ovl->regs + DISP_REG_OVL_INTEN);
++	enable_irq(ovl->irq);
+ }
+ 
+ void mtk_ovl_disable_vblank(struct device *dev)
+ {
+ 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+ 
+-	writel_relaxed(0x0, ovl->regs + DISP_REG_OVL_INTEN);
++	writel(0, ovl->regs + DISP_REG_OVL_INTEN);
++	disable_irq_nosync(ovl->irq);
+ }
+ 
+ u32 mtk_ovl_get_blend_modes(struct device *dev)
+@@ -276,6 +280,7 @@
+ {
+ 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+ 
++	synchronize_irq(ovl->irq);
+ 	writel_relaxed(0x0, ovl->regs + DISP_REG_OVL_EN);
+ 	if (ovl->data->smi_id_en) {
+ 		unsigned int reg;
+@@ -641,10 +646,12 @@
+ #endif
+ 
+ 	priv->data = of_device_get_match_data(dev);
++	priv->irq = irq;
+ 	platform_set_drvdata(pdev, priv);
+ 
++	/* LK can leave frame interrupts pending before the CRTC is ready. */
+ 	ret = devm_request_irq(dev, irq, mtk_disp_ovl_irq_handler,
+-			       IRQF_TRIGGER_NONE, dev_name(dev), priv);
++			       IRQF_NO_AUTOEN, dev_name(dev), priv);
+ 	if (ret < 0)
+ 		return dev_err_probe(dev, ret, "Failed to request irq %d\n", irq);
+ 

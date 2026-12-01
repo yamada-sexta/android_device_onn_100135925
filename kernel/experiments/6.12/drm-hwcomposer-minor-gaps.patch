@@ -1,0 +1,58 @@
+--- a/drm/ResourceManager.cpp
++++ b/drm/ResourceManager.cpp
+@@ -16,11 +16,12 @@
+ 
+ #include "ResourceManager.h"
+ 
++#include <android-base/parseint.h>
+ #include <android-base/strings.h>
+-#include <sys/stat.h>
++#include <glob.h>
+ 
+ #include <ctime>
+-#include <sstream>
++#include <map>
+ 
+ #include "backend/BackendManager.h"
+ #include "bufferinfo/BufferInfoGetter.h"
+@@ -52,8 +53,7 @@
+   color_pipeline_enabled_ = Properties::UseColorPipeline();
+   force_p3_support_ = Properties::ForceP3Support();
+ 
+-  // Could be a valid path or it can have at the end of it the wildcard %
+-  // which means that it will try open all devices until an error is met.
++  // A trailing % selects the numbered DRM nodes with this prefix.
+   std::string path_pattern = Properties::GetDevicePath();
+   if (path_pattern.empty()) {
+     path_pattern = "/dev/dri/card%";
+@@ -65,15 +65,21 @@
+     }
+   } else {
+     path_pattern.resize(path_pattern.size() - 1);
+-    for (int idx = 0;; ++idx) {
+-      std::ostringstream path;
+-      path << path_pattern << idx;
+-
+-      struct stat buf {};
+-      if (stat(path.str().c_str(), &buf) != 0)
+-        break;
+-
+-      auto dev = DrmDevice::CreateInstance(path.str(), this, idx);
++    // Firmware DRM drivers can unregister and leave gaps in the card minors.
++    std::map<int, std::string> devices;
++    glob_t paths{};
++    if (glob((path_pattern + "[0-9]*").c_str(), GLOB_NOSORT, nullptr, &paths) == 0) {
++      for (size_t i = 0; i < paths.gl_pathc; ++i) {
++        std::string path(paths.gl_pathv[i]);
++        int idx;
++        if (android::base::ParseInt(path.substr(path_pattern.size()), &idx))
++          devices.emplace(idx, std::move(path));
++      }
++    }
++    globfree(&paths);
++
++    for (const auto &[idx, path] : devices) {
++      auto dev = DrmDevice::CreateInstance(path, this, idx);
+       if (dev) {
+         drms_.emplace_back(std::move(dev));
+       }

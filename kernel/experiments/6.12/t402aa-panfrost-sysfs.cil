@@ -1,0 +1,5 @@
+; libdrm reads the platform uevent to identify and group the Panfrost nodes.
+(genfscon sysfs "/devices/platform/13040000.mali/uevent" (u object_r sysfs_gpu ((s0) (s0))))
+(allow surfaceflinger sysfs_gpu (file (getattr open read)))
+(allow bootanim sysfs_gpu (file (getattr open read)))
+(allow system_server sysfs_gpu (file (getattr open read)))

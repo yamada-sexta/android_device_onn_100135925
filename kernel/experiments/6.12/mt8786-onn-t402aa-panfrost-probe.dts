@@ -1,26 +1,3 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 #include "mt8786-onn-t402aa-lk-framebuffer-keys.dts"
-#include <dt-bindings/power/mt6768-power.h>
-
-/* Identify the GPU before enabling a board-specific OPP table. */
-&mali {
-	compatible = "mediatek,mt6768-mali", "mediatek,mt8186-mali", "arm,mali-bifrost";
-	interrupt-parent = <&sysirq>;
-	interrupts = <GIC_SPI 276 IRQ_TYPE_LEVEL_LOW>,
-		     <GIC_SPI 275 IRQ_TYPE_LEVEL_LOW>,
-		     <GIC_SPI 274 IRQ_TYPE_LEVEL_LOW>;
-	interrupt-names = "job", "mmu", "gpu";
-	clocks = <&mfg_cfg CLK_MFGCFG_BG3D>;
-	power-domains = <&scpsys MT6768_POWER_DOMAIN_MFG_CORE0>,
-			<&scpsys MT6768_POWER_DOMAIN_MFG_CORE1>;
-	power-domain-names = "core0", "core1";
-	mali-supply = <&mt_pmic_vgpu_buck_reg>;
-	/delete-property/ operating-points-v2;
-	/delete-property/ ged-supply;
-	/delete-property/ gpu-frame-base-optimize;
-};
-
-&scpsys {
-	mfg-supply = <&mt_pmic_vgpu_buck_reg>;
-	mfg_async-supply = <&mt_pmic_vsram_gpu_ldo_reg>;
-};
+#include "mt8786-onn-t402aa-panfrost.dtsi"
