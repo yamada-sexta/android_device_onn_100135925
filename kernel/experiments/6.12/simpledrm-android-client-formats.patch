@@ -1,0 +1,63 @@
+--- a/drivers/gpu/drm/drm_format_helper.c
++++ b/drivers/gpu/drm/drm_format_helper.c
+@@ -812,6 +812,17 @@
+ 	drm_fb_xfrm_line_32to32(dbuf, sbuf, pixels, drm_pixel_xrgb8888_to_abgr8888);
+ }
+ 
++/* The red/blue swap is the same in either direction for these 32-bit formats. */
++static void drm_fb_swap_rb_opaque(struct iosys_map *dst, const unsigned int *dst_pitch,
++				  const struct iosys_map *src, const struct drm_framebuffer *fb,
++				  const struct drm_rect *clip, struct drm_format_conv_state *state)
++{
++	static const u8 dst_pixsize[DRM_FORMAT_MAX_PLANES] = { 4 };
++
++	drm_fb_xfrm(dst, dst_pitch, dst_pixsize, src, fb, clip, false, state,
++		    drm_fb_xrgb8888_to_abgr8888_line);
++}
++
+ /**
+  * drm_fb_xrgb8888_to_abgr8888 - Convert XRGB8888 to ABGR8888 clip buffer
+  * @dst: Array of ABGR8888 destination buffers
+@@ -840,12 +851,7 @@
+ 				 const struct drm_rect *clip,
+ 				 struct drm_format_conv_state *state)
+ {
+-	static const u8 dst_pixsize[DRM_FORMAT_MAX_PLANES] = {
+-		4,
+-	};
+-
+-	drm_fb_xfrm(dst, dst_pitch, dst_pixsize, src, fb, clip, false, state,
+-		    drm_fb_xrgb8888_to_abgr8888_line);
++	drm_fb_swap_rb_opaque(dst, dst_pitch, src, fb, clip, state);
+ }
+ EXPORT_SYMBOL(drm_fb_xrgb8888_to_abgr8888);
+ 
+@@ -1111,6 +1117,13 @@
+ 		return 0;
+ 	} else if (fb_format == (dst_format & ~DRM_FORMAT_BIG_ENDIAN)) {
+ 		drm_fb_swab(dst, dst_pitch, src, fb, clip, false, state);
++		return 0;
++	} else if (fb_format == DRM_FORMAT_ARGB8888 && dst_format == DRM_FORMAT_XRGB8888) {
++		drm_fb_memcpy(dst, dst_pitch, src, fb, clip);
++		return 0;
++	} else if ((fb_format == DRM_FORMAT_ABGR8888 || fb_format == DRM_FORMAT_XBGR8888) &&
++		   (dst_format == DRM_FORMAT_ARGB8888 || dst_format == DRM_FORMAT_XRGB8888)) {
++		drm_fb_swap_rb_opaque(dst, dst_pitch, src, fb, clip, state);
+ 		return 0;
+ 	} else if (fb_format == DRM_FORMAT_XRGB8888) {
+ 		if (dst_format == DRM_FORMAT_RGB565) {
+--- a/drivers/gpu/drm/tiny/simpledrm.c
++++ b/drivers/gpu/drm/tiny/simpledrm.c
+@@ -952,6 +952,12 @@
+ 	nformats = drm_fb_build_fourcc_list(dev, &format->format, 1,
+ 					    sdev->formats, ARRAY_SIZE(sdev->formats));
+ 
++	if (format->format == DRM_FORMAT_XRGB8888 || format->format == DRM_FORMAT_ARGB8888) {
++		sdev->formats[nformats++] = DRM_FORMAT_ARGB8888;
++		sdev->formats[nformats++] = DRM_FORMAT_XBGR8888;
++		sdev->formats[nformats++] = DRM_FORMAT_ABGR8888;
++	}
++
+ 	primary_plane = &sdev->primary_plane;
+ 	ret = drm_universal_plane_init(dev, primary_plane, 0, &simpledrm_primary_plane_funcs,
+ 				       sdev->formats, nformats,

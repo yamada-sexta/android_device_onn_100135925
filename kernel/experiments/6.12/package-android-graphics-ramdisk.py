@@ -40,7 +40,7 @@ def record(name, mode, inode, payload):
     return head.ljust(align(len(head)), b'\0') + payload.ljust(align(len(payload)), b'\0')
 
 
-def package(reference, init, graphics, strip_recovery, output):
+def package(reference, init, graphics, normal_boot_only, output):
     original = list(archive_records(decompress(reference.read_bytes())))
     candidates = [(name, fields, payload) for name, fields, _, payload in original if name == b'init']
     if len(candidates) != 1 or not S_ISLNK(candidates[0][1][1]) or candidates[0][2] != b'/system/bin/init':
@@ -51,13 +51,16 @@ def package(reference, init, graphics, strip_recovery, output):
     next_inode = 1 + max(fields[0] for _, fields, _, _ in original)
     overlay = record(image_name, S_IFREG | 0o400, next_inode, graphics.read_bytes())
     remapped = []
-    excluded = {b'system/bin/update_engine_sideload', b'system/bin/fastbootd', b'system/bin/recovery'}
+    early_system_dirs = {b'system/bin', b'system/etc', b'system/etc/ramdisk'}
     for name, fields, entry, _ in original:
         if name == b'init':
             remapped.append(record(name, S_IFREG | 0o750, fields[0], init.read_bytes()))
         elif name == TRAILER:
             remapped.extend((overlay, entry))
-        elif not strip_recovery or name not in excluded:
+        elif normal_boot_only and name == b'system/bin/recovery':
+            remapped.append(record(name, S_IFREG | 0o444, fields[0], b''))
+        elif (not normal_boot_only or not name.startswith(b'system/')
+              or name in early_system_dirs or name.startswith(b'system/etc/ramdisk/')):
             remapped.append(entry)
     updated = b''.join(remapped)
     verified = {name: payload for name, _, _, payload in archive_records(updated)}
@@ -70,9 +73,10 @@ def main():
     parser = ArgumentParser(description=__doc__)
     for name in ('reference', 'init', 'graphics', 'output'):
         parser.add_argument(name, type=Path)
-    parser.add_argument('--strip-recovery-apps', action='store_true')
+    parser.add_argument('--normal-boot-only', action='store_true',
+                        help='remove recovery userspace from the initial ramdisk')
     args = parser.parse_args()
-    package(args.reference, args.init, args.graphics, args.strip_recovery_apps, args.output)
+    package(args.reference, args.init, args.graphics, args.normal_boot_only, args.output)
 
 
 if __name__ == '__main__':
