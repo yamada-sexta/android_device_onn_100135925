@@ -1,0 +1,370 @@
+--- a/mtk_vcodec_dec.c
++++ b/mtk_vcodec_dec.c
+@@ -2834,11 +2834,147 @@
+ 	.def = 0,
+ };
+ 
++static const struct v4l2_ctrl_config mtk_vcodec_dec_private_ctrls[] = {
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_FRAME_INTERVAL,
++		.name = "Video frame interval",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 16666, .max = 41719, .step = 1, .def = 33333,
++		.flags = V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_ASPECT_RATIO,
++		.name = "Video aspect ratio",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 0xF000F, .step = 1, .def = 0x10001,
++		.flags = V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_FIX_BUFFERS,
++		.name = "Video fix buffers",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 0xF, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_FIX_BUFFERS_SVP,
++		.name = "Video fix buffers for svp",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 0xF, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_DECODE_MODE,
++		.name = "Video decode mode",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 32, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_SEC_DECODE,
++		.name = "Video Sec Decode path",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 32, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_FRAME_SIZE,
++		.name = "Video frame size",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 65535, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_FIXED_MAX_FRAME_BUFFER,
++		.name = "Video fixed maximum frame size",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 65535, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_CRC_PATH,
++		.name = "Video crc path",
++		.type = V4L2_CTRL_TYPE_STRING,
++		.min = 0, .max = 255, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_GOLDEN_PATH,
++		.name = "Video golden path",
++		.type = V4L2_CTRL_TYPE_STRING,
++		.min = 0, .max = 255, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_SET_WAIT_KEY_FRAME,
++		.name = "Wait key frame",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 255, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_OPERATING_RATE,
++		.name = "Vdec Operating Rate",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 4096, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_REAL_TIME_PRIORITY,
++		.name = "Vdec Realtime Priority",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = -128, .max = 1, .step = 1, .def = -128,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_QUEUED_FRAMEBUF_COUNT,
++		.name = "Video queued frame buf count",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 64, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_LOG,
++		.name = "Video Log",
++		.type = V4L2_CTRL_TYPE_STRING,
++		.min = 0, .max = 255, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_dec_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_GET_LOG,
++		.name = "Get Video Log",
++		.type = V4L2_CTRL_TYPE_STRING,
++		.min = 0, .max = 1024, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE,
++	},
++};
++
+ int mtk_vcodec_dec_ctrls_setup(struct mtk_vcodec_ctx *ctx)
+ {
+ 	struct v4l2_ctrl *ctrl;
++	unsigned int i;
+ 
+ 	v4l2_ctrl_handler_init(&ctx->ctrl_hdl, MTK_MAX_CTRLS_HINT);
++
++	for (i = 0; i < ARRAY_SIZE(mtk_vcodec_dec_private_ctrls); i++)
++		v4l2_ctrl_new_custom(&ctx->ctrl_hdl,
++				     &mtk_vcodec_dec_private_ctrls[i], NULL);
+ 
+ 	/* g_volatile_ctrl */
+ 	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+@@ -2848,34 +2984,6 @@
+ 	if (ctrl)
+ 		ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE;
+ 
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-		&mtk_vcodec_dec_ctrl_ops,
+-		V4L2_CID_MPEG_MTK_FRAME_INTERVAL,
+-		16666, 41719, 1, 33333);
+-	if (ctrl)
+-		ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE;
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-				&mtk_vcodec_dec_ctrl_ops,
+-				V4L2_CID_MPEG_MTK_ASPECT_RATIO,
+-				0, 0xF000F, 1, 0x10001);
+-	if (ctrl)
+-		ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE;
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-				&mtk_vcodec_dec_ctrl_ops,
+-				V4L2_CID_MPEG_MTK_FIX_BUFFERS,
+-				0, 0xF, 1, 0);
+-	if (ctrl)
+-		ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE;
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-				&mtk_vcodec_dec_ctrl_ops,
+-				V4L2_CID_MPEG_MTK_FIX_BUFFERS_SVP,
+-				0, 0xF, 1, 0);
+-	if (ctrl)
+-		ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE;
+-
+ 	ctrl = v4l2_ctrl_new_custom(&ctx->ctrl_hdl,
+ 				&mtk_interlacing_ctrl, NULL);
+ 	if (ctrl)
+@@ -2888,67 +2996,6 @@
+ 	if (ctrl)
+ 		ctrl->flags |= V4L2_CTRL_FLAG_VOLATILE;
+ 
+-
+-	/* s_ctrl */
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-		&mtk_vcodec_dec_ctrl_ops,
+-		V4L2_CID_MPEG_MTK_DECODE_MODE,
+-		0, 32, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-		&mtk_vcodec_dec_ctrl_ops,
+-		V4L2_CID_MPEG_MTK_SEC_DECODE,
+-		0, 32, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-		&mtk_vcodec_dec_ctrl_ops,
+-		V4L2_CID_MPEG_MTK_FRAME_SIZE,
+-		0, 65535, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-		&mtk_vcodec_dec_ctrl_ops,
+-		V4L2_CID_MPEG_MTK_FIXED_MAX_FRAME_BUFFER,
+-		0, 65535, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-		&mtk_vcodec_dec_ctrl_ops,
+-		V4L2_CID_MPEG_MTK_CRC_PATH,
+-		0, 255, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-		&mtk_vcodec_dec_ctrl_ops,
+-		V4L2_CID_MPEG_MTK_GOLDEN_PATH,
+-		0, 255, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-				&mtk_vcodec_dec_ctrl_ops,
+-				V4L2_CID_MPEG_MTK_SET_WAIT_KEY_FRAME,
+-				0, 255, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-				&mtk_vcodec_dec_ctrl_ops,
+-				V4L2_CID_MPEG_MTK_OPERATING_RATE,
+-				0, 4096, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-				&mtk_vcodec_dec_ctrl_ops,
+-				V4L2_CID_MPEG_MTK_REAL_TIME_PRIORITY,
+-				-128, 1, 1, -128);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-				&mtk_vcodec_dec_ctrl_ops,
+-				V4L2_CID_MPEG_MTK_QUEUED_FRAMEBUF_COUNT,
+-				0, 64, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-				&mtk_vcodec_dec_ctrl_ops,
+-				V4L2_CID_MPEG_MTK_LOG,
+-				0, 255, 1, 0);
+-
+-	ctrl = v4l2_ctrl_new_std(&ctx->ctrl_hdl,
+-				&mtk_vcodec_dec_ctrl_ops,
+-				V4L2_CID_MPEG_MTK_GET_LOG,
+-				0, LOG_PROPERTY_SIZE, 1, 0);
+ 
+ 	if (ctx->ctrl_hdl.error) {
+ 		mtk_v4l2_err("Adding control failed %d",
+--- a/mtk_vcodec_dec_drv.c
++++ b/mtk_vcodec_dec_drv.c
+@@ -75,7 +75,7 @@
+ 		ret = PTR_ERR((__force void *)ctx->m2m_ctx);
+ 		mtk_v4l2_err("Failed to v4l2_m2m_ctx_init() (%d)",
+ 					 ret);
+-		goto err_m2m_ctx_init;
++		goto err_ctrls_setup;
+ 	}
+ 	src_vq = v4l2_m2m_get_vq(ctx->m2m_ctx,
+ 		V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE);
+@@ -120,9 +120,8 @@
+ 	/* Deinit when failure occurred */
+ err_load_fw:
+ 	v4l2_m2m_ctx_release(ctx->m2m_ctx);
+-err_m2m_ctx_init:
++err_ctrls_setup:
+ 	v4l2_ctrl_handler_free(&ctx->ctrl_hdl);
+-err_ctrls_setup:
+ 	v4l2_fh_del(&ctx->fh);
+ 	v4l2_fh_exit(&ctx->fh);
+ 	kfree(ctx->dec_flush_buf);
+--- a/mtk_vcodec_enc.c
++++ b/mtk_vcodec_enc.c
+@@ -2731,6 +2731,38 @@
+ 	.dims = { sizeof(struct mtk_color_desc)/sizeof(u32) }
+ };
+ 
++static const struct v4l2_ctrl_config mtk_vcodec_enc_private_ctrls[] = {
++	{
++		.ops = &mtk_vcodec_enc_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_SEC_ENCODE,
++		.name = "Video Sec Encode path",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 2, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_WRITE_ONLY,
++	},
++	{
++		.ops = &mtk_vcodec_enc_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_ENCODE_RC_I_FRAME_QP,
++		.name = "I-Frame QP Value",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 51, .step = 1, .def = 51,
++	},
++	{
++		.ops = &mtk_vcodec_enc_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_ENCODE_RC_P_FRAME_QP,
++		.name = "P-Frame QP Value",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 51, .step = 1, .def = 51,
++	},
++	{
++		.ops = &mtk_vcodec_enc_ctrl_ops,
++		.id = V4L2_CID_MPEG_MTK_ENCODE_RC_B_FRAME_QP,
++		.name = "B-Frame QP Value",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 51, .step = 1, .def = 51,
++	},
++};
++
+ int mtk_vcodec_enc_ctrls_setup(struct mtk_vcodec_ctx *ctx)
+ {
+ 	const struct v4l2_ctrl_ops *ops = &mtk_vcodec_enc_ctrl_ops;
+@@ -2738,12 +2770,16 @@
+ 	struct v4l2_ctrl_config cfg;
+ 	struct v4l2_ctrl *ctrl;
+ 
++	unsigned int i;
++
+ 	v4l2_ctrl_handler_init(handler, MTK_MAX_CTRLS_HINT);
++
++	for (i = 0; i < ARRAY_SIZE(mtk_vcodec_enc_private_ctrls); i++)
++		v4l2_ctrl_new_custom(handler,
++				     &mtk_vcodec_enc_private_ctrls[i], NULL);
+ 
+ 	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_VIDEO_BITRATE,
+ 			  0, 400000000, 1, 20000000);
+-	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_MTK_SEC_ENCODE,
+-			  0, 2, 1, 0);
+ 	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_VIDEO_B_FRAMES,
+ 			  0, 3, 1, 0);
+ 	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_VIDEO_FRAME_RC_ENABLE,
+@@ -2758,12 +2794,6 @@
+ 			  0, 1, 1, 0);
+ 	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME,
+ 			  0, 1, 1, 0);
+-	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_MTK_ENCODE_RC_I_FRAME_QP,
+-			  0, 51, 1, 51);
+-	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_MTK_ENCODE_RC_P_FRAME_QP,
+-			  0, 51, 1, 51);
+-	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_MTK_ENCODE_RC_B_FRAME_QP,
+-			  0, 51, 1, 51);
+ 	v4l2_ctrl_new_std_menu(handler, ops,
+ 		V4L2_CID_MPEG_VIDEO_HEADER_MODE,
+ 		V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME,
+--- a/mtk_vcodec_enc_drv.c
++++ b/mtk_vcodec_enc_drv.c
+@@ -74,7 +74,7 @@
+ 		ret = PTR_ERR((__force void *)ctx->m2m_ctx);
+ 		mtk_v4l2_err("Failed to v4l2_m2m_ctx_init() (%d)",
+ 					 ret);
+-		goto err_m2m_ctx_init;
++		goto err_ctrls_setup;
+ 	}
+ 	src_vq = v4l2_m2m_get_vq(ctx->m2m_ctx,
+ 		V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE);
+@@ -116,9 +116,8 @@
+ 	/* Deinit when failure occurred */
+ err_load_fw:
+ 	v4l2_m2m_ctx_release(ctx->m2m_ctx);
+-err_m2m_ctx_init:
++err_ctrls_setup:
+ 	v4l2_ctrl_handler_free(&ctx->ctrl_hdl);
+-err_ctrls_setup:
+ 	v4l2_fh_del(&ctx->fh);
+ 	v4l2_fh_exit(&ctx->fh);
+ 	kfree(ctx->enc_flush_buf);
