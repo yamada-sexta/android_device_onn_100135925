@@ -1,0 +1,249 @@
+--- a/kernel/kernel_device_modules-6.12/drivers/power/supply/mt6358-gauge.c
++++ b/kernel/kernel_device_modules-6.12/drivers/power/supply/mt6358-gauge.c
+@@ -4314,15 +4314,22 @@
+ 		},
+ };
+ 
++static struct platform_driver * const t402aa_battery_drivers[] = {
++	&mt6358_gauge_driver,
++	&mtk_battery_manager_driver,
++};
++
+ static int __init mt6358_gauge_init(void)
+ {
+-	return platform_driver_register(&mt6358_gauge_driver);
++	return platform_register_drivers(t402aa_battery_drivers,
++					 ARRAY_SIZE(t402aa_battery_drivers));
+ }
+ module_init(mt6358_gauge_init);
+ 
+ static void __exit mt6358_gauge_exit(void)
+ {
+-	platform_driver_unregister(&mt6358_gauge_driver);
++	platform_unregister_drivers(t402aa_battery_drivers,
++					 ARRAY_SIZE(t402aa_battery_drivers));
+ }
+ module_exit(mt6358_gauge_exit);
+ 
+--- a/kernel/kernel_device_modules-6.12/drivers/power/supply/mtk_battery.c
++++ b/kernel/kernel_device_modules-6.12/drivers/power/supply/mtk_battery.c
+@@ -1034,6 +1034,7 @@
+ 		tres_temp = div_s64(tres_temp, delta_v);
+ 	}
+ 
++#ifdef OPLUS_FEATURE_CHG_BASIC
+ 	if (battery_ntc_100_supprot == 1) {
+ #ifdef RBAT_PULL_DOWN_R_100K
+ 		tres = (tres_temp * RBAT_PULL_DOWN_R_100K);
+@@ -1045,7 +1046,9 @@
+ #else
+ 		tres = tres_temp;
+ #endif
+-	} else {
++	} else
++#endif
++	{
+ #ifdef RBAT_PULL_DOWN_R
+ 		tres = (tres_temp * RBAT_PULL_DOWN_R);
+ 		tres = div_s64(tres, abs(RBAT_PULL_DOWN_R - tres_temp));
+@@ -3664,40 +3667,6 @@
+ 	return ALARMTIMER_NORESTART;
+ }
+ 
+-#ifndef OPLUS_FEATURE_CHG_BASIC
+-static void wake_up_overheat(struct shutdown_controller *sdd)
+-{
+-	sdd->overheat = true;
+-	wake_up(&sdd->wait_que);
+-}
+-#endif
+-#ifndef OPLUS_FEATURE_CHG_BASIC
+-static int mtk_power_misc_psy_event(
+-	struct notifier_block *nb, unsigned long event, void *v)
+-{
+-	struct power_supply *psy = v;
+-	struct shutdown_controller *sdc;
+-	struct mtk_battery *gm;
+-	int tmp = 0;
+-
+-	gm = get_mtk_battery();
+-
+-	if (strcmp(psy->desc->name, "battery") == 0) {
+-		if (gm != NULL) {
+-			sdc = container_of(
+-				nb, struct shutdown_controller, psy_nb);
+-
+-			if (gm->cur_bat_temp >= BATTERY_SHUTDOWN_TEMPERATURE) {
+-				bm_debug(gm, "%d battery temperature >= %d,shutdown",
+-					gm->cur_bat_temp, tmp);
+-				wake_up_overheat(sdc);
+-			}
+-		}
+-	}
+-
+-	return NOTIFY_DONE;
+-}
+-#endif /*OPLUS_FEATURE_CHG_BASIC*/
+ int battery_psy_init(struct platform_device *pdev)
+ {
+ 	struct mtk_battery *gm;
+@@ -4429,7 +4398,8 @@
+ 	g_chip = chip;
+ 
+ #endif
+-	if (ret == 0 && b_recovery_mode == 0)
++	if (ret == 0 && b_recovery_mode == 0 &&
++	    !of_property_read_bool(pdev->dev.of_node, "mediatek,battery-kernel-algorithm"))
+ 		bm_err(gm, "[%s]: daemon mode DONE\n", __func__);
+ 	else {
+ 		gm->algo.active = true;
+--- a/kernel/kernel_device_modules-6.12/drivers/power/supply/mtk_battery.h
++++ b/kernel/kernel_device_modules-6.12/drivers/power/supply/mtk_battery.h
+@@ -1593,6 +1593,7 @@
+ extern int dump_pseudo100(struct mtk_battery *gm, enum charge_sel select);
+ 
+ extern int bm_get_vsys(struct mtk_battery_manager *bm);
++extern struct platform_driver mtk_battery_manager_driver;
+ extern int get_charger_vbat(struct mtk_battery_manager *bm);
+ extern void reload_battery_zcv_table(struct mtk_battery *gm, int select_zcv);
+ /*mtk_battery.c end */
+--- a/kernel/kernel_device_modules-6.12/drivers/power/supply/mtk-battery-manager.c
++++ b/kernel/kernel_device_modules-6.12/drivers/power/supply/mtk-battery-manager.c
+@@ -1118,12 +1118,16 @@
+ 	/* to avoid i2c suspend but query by other module */
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
+-		val->intval = bs_data->bat_status;
++		val->intval = IS_ERR_OR_NULL(bs_data->chg_psy) ?
++			POWER_SUPPLY_STATUS_UNKNOWN : bs_data->bat_status;
+ 		break;
+ 	case POWER_SUPPLY_PROP_HEALTH:
+ 		val->intval = bs_data->bat_health;
+ 		break;
+ 	case POWER_SUPPLY_PROP_PRESENT:
++		if (bm->gm_no == 1)
++			return gauge_get_property(bm->gm1, GAUGE_PROP_BATTERY_EXIST,
++						  &val->intval);
+ 		val->intval = bs_data->bat_present;
+ 		break;
+ 	case POWER_SUPPLY_PROP_TECHNOLOGY:
+@@ -1468,7 +1472,7 @@
+ 	bm->chr_type = cur_chr_type;
+ }
+ 
+-void bm_battery_service_init(struct mtk_battery_manager *bm)
++static int bm_battery_service_init(struct mtk_battery_manager *bm)
+ {
+ 	struct battery_data *bs_data;
+ 
+@@ -1496,16 +1500,16 @@
+ 	bs_data->bat_batt_temp = 0,
+ 
+ 	bm->bs_data.psy =
+-	power_supply_register(
++	devm_power_supply_register(
+ 		bm->dev, &bm->bs_data.psd, &bm->bs_data.psy_cfg);
+ 	if (IS_ERR(bm->bs_data.psy))
+-		pr_err("[BAT_probe] power_supply_register Battery Fail !!\n");
++		return PTR_ERR(bm->bs_data.psy);
+ 
+ 	bm->gm1->fixed_uisoc = 0xffff;
+ 	if (bm->gm_no == 2)
+ 		bm->gm2->fixed_uisoc = 0xffff;
+ 
+-	mtk_battery_external_power_changed(bm->bs_data.psy);
++	return 0;
+ }
+ 
+ void mtk_bm_send_to_user(struct mtk_battery_manager *bm, u32 pid,
+@@ -1858,8 +1862,6 @@
+ 		if (gauge != NULL) {
+ 			bm->gm1 = gauge->gm;
+ 			bm->gm1->id = 0;
+-			bm->gm1->bm = bm;
+-			bm->gm1->netlink_send = mtk_bm_handler;
+ 		} else
+ 			pr_err("[%s]gauge1 is not rdy\n", __func__);
+ 	}
+@@ -1873,8 +1875,6 @@
+ 		if (gauge != NULL) {
+ 			bm->gm2 = gauge->gm;
+ 			bm->gm2->id = 1;
+-			bm->gm2->bm = bm;
+-			bm->gm2->netlink_send = mtk_bm_handler;
+ 		} else
+ 			pr_err("[%s]gauge2 is not rdy\n", __func__);
+ 	}
+@@ -1890,10 +1890,9 @@
+ 	} else
+ 		pr_err("[%s]gauge configuration is incorrect\n", __func__);
+ 
+-	if (bm->gm1 == NULL && bm->gm2 == NULL) {
+-		pr_err("[%s]disable gauge because can not find gm!\n", __func__);
+-		return 0;
+-	}
++	if (!bm->gm1)
++		return dev_err_probe(&pdev->dev, -EPROBE_DEFER,
++				     "waiting for the primary battery gauge\n");
+ 
+ 
+ 	bm->chan_vsys = devm_iio_channel_get(
+@@ -1904,6 +1903,11 @@
+ 	}
+ 
+ 	bm_check_bootmode(&pdev->dev, bm);
++
++	bm->bs_data.chg_psy = devm_power_supply_get_by_phandle(&pdev->dev, "charger");
++	ret = bm_battery_service_init(bm);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret, "register battery supply\n");
+ 
+ 	init_waitqueue_head(&bm->wait_que);
+ 
+@@ -1929,17 +1933,21 @@
+ 
+ 	kthread_run(battery_manager_routine_thread, bm, "battery_manager_thread");
+ 
+-	bm->bs_data.chg_psy = devm_power_supply_get_by_phandle(&pdev->dev, "charger");
+-	if (IS_ERR_OR_NULL(bm->bs_data.chg_psy))
+-		pr_err("[%s]Fail to get chg_psy!\n", __func__);
+-
+-	bm_battery_service_init(bm);
+-	mtk_bm_create_netlink(pdev);
+-
+-	mtk_power_misc_init(bm, &bm->sdc);
++	if (!bm->gm1->algo.active || (bm->gm2 && !bm->gm2->algo.active))
++		mtk_bm_create_netlink(pdev);
+ 
+ 	bm->sdc.sdc_wakelock = wakeup_source_register(NULL, "battery_manager_sdc_wakelock");
+ 	spin_lock_init(&bm->sdc.slock);
++	mtk_power_misc_init(bm, &bm->sdc);
++
++	bm->gm1->netlink_send = bm->mtk_bm_sk ? mtk_bm_handler : NULL;
++	bm->gm1->bm = bm;
++	if (bm->gm2) {
++		bm->gm2->netlink_send = bm->mtk_bm_sk ? mtk_bm_handler : NULL;
++		bm->gm2->bm = bm;
++	}
++	mtk_battery_external_power_changed(bm->bs_data.psy);
++	battery_update(bm);
+ 
+ 	return 0;
+ }
+@@ -1971,7 +1979,7 @@
+ };
+ MODULE_DEVICE_TABLE(of, mtk_bm_of_match);
+ 
+-static struct platform_driver mtk_battery_manager_driver = {
++struct platform_driver mtk_battery_manager_driver = {
+ 	.probe = mtk_bm_probe,
+ 	.remove = mtk_bm_remove,
+ 	.shutdown = mtk_bm_shutdown,
+@@ -1981,7 +1989,6 @@
+ 		.of_match_table = mtk_bm_of_match,
+ 	},
+ };
+-module_platform_driver(mtk_battery_manager_driver);
+ 
+ MODULE_AUTHOR("Wy Chuang<Wy.Chuang@mediatek.com>");
+ MODULE_DESCRIPTION("MTK Battery Manager");

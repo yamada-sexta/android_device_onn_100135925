@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+
+&battery_manager {
+	/* The MT6370 belongs to the donor. The charger port is independent. */
+	/delete-property/ charger;
+};
