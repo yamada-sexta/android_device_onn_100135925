@@ -1,0 +1,339 @@
+--- a/codecs/mt6358.c
++++ b/codecs/mt6358.c
+@@ -25,10 +25,10 @@
+ #include "mt6358-accdet.h"
+ #endif
+ 
+-//#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_PA_MANAGER)
++#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_PA_MANAGER)
+ #include "audio/mtk/oplus_speaker_manager/oplus_speaker_manager_platform.h"
+ #include "audio/mtk/oplus_speaker_manager/oplus_speaker_manager_codec.h"
+-//#endif /* CONFIG_SND_SOC_OPLUS_PA_MANAGER */
++#endif /* CONFIG_SND_SOC_OPLUS_PA_MANAGER */
+ 
+ #define MAX_DEBUG_WRITE_INPUT 256
+ #define CODEC_SYS_DEBUG_SIZE (1024 * 32)
+@@ -6763,7 +6763,7 @@
+ 	snd_soc_add_component_controls(cmpnt,
+ 				       mt6358_snd_vow_controls,
+ 				       ARRAY_SIZE(mt6358_snd_vow_controls));
+-//#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_PA_MANAGER)
++#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_PA_MANAGER)
+ 	if (!priv->is_smartpa) {
+ 		ret = oplus_add_pa_manager_snd_controls(cmpnt);
+ 		if (ret < 0) {
+@@ -6772,7 +6772,7 @@
+ 			return -EINVAL;
+ 		}
+ 	}
+-//#endif /*CONFIG_SND_SOC_OPLUS_PA_MANAGER*/
++#endif /*CONFIG_SND_SOC_OPLUS_PA_MANAGER*/
+ 	mt6358_codec_init_reg(priv);
+ 
+ #if !defined(SKIP_SB) && !defined(CONFIG_FPGA_EARLY_PORTING)
+--- a/codecs/mt6358-accdet.c
++++ b/codecs/mt6358-accdet.c
+@@ -36,10 +36,10 @@
+ #define HEADSET_ERR_FB_VERSION    "1.0.0"
+ #endif
+ 
+-//#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
++#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
+ /* 2024/3/13, add for supporting mic and ground switch to fix headset detect bug */
+ #include "audio/codecs/oplus_typec_switch/oplus_typec_switch.h"
+-//#endif
++#endif
+ 
+ /* grobal variable definitions */
+ #define REGISTER_VAL(x)	(x - 1)
+@@ -208,11 +208,11 @@
+ static u32 get_triggered_eint(void);
+ static void send_status_event(u32 cable_type, u32 status);
+ static inline void accdet_eint_high_level_support(void);
+-//#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
++#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
+ /* 2024/3/13, add for supporting mic and ground switch to fix headset detect bug */
+ static bool b_mic_ground_switch = false;
+ extern int typec_switch_event(struct device_node *node, enum typec_switch_function event);
+-//#endif
++#endif
+ 
+ /* global function declaration */
+ inline u32 accdet_read(u32 addr)
+@@ -861,13 +861,13 @@
+ 		else
+ 			report = 0;
+ 		/* 2024/3/13, add for supporting mic and ground switch to fix headset detect bug */
+-		//#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
++		#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
+ 		if (status) {
+ 			typec_switch_event(NULL,0);
+ 			b_mic_ground_switch = true;
+ 			pr_info("typec_switch_event  mic and ground switch\n");
+ 		}
+-		//#endif
++		#endif
+ 		snd_soc_jack_report(&accdet->jack, report,
+ 				SND_JACK_HEADPHONE);
+ 		/* when plug 4-pole out, if both AB=3 AB=0 happen,3-pole plug
+@@ -1190,14 +1190,14 @@
+                 accdet_clear_bits(ACCDET_CMP_PWM_IDLE_ADDR,
+                                 ACCDET_CMP_PWM_IDLE_SFT, 0x7, 0x7);
+                 disable_accdet();
+-                //#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
++                #if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
+                 /* 2024/3/13, add for supporting mic and ground switch to fix headset detect bug */
+                 if (b_mic_ground_switch) {
+                         typec_switch_event(NULL,0);
+                         b_mic_ground_switch = false;
+                         pr_info("typec_switch_event  mic and ground switch back\n");
+                 }
+-                //#endif
++                #endif
+        }
+ #else // OPLUS_ARCH_EXTENDS
+ 	if ((accdet->cable_type == HEADSET_NO_MIC) ||
+@@ -1209,14 +1209,14 @@
+ 		accdet_clear_bits(ACCDET_CMP_PWM_IDLE_ADDR,
+ 				ACCDET_CMP_PWM_IDLE_SFT, 0x7, 0x7);
+ 		disable_accdet();
+-		//#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
++		#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
+ 		/* 2024/3/13, add for supporting mic and ground switch to fix headset detect bug */
+ 		if (b_mic_ground_switch) {
+ 			typec_switch_event(NULL,0);
+ 			b_mic_ground_switch = false;
+ 			pr_info("typec_switch_event  mic and ground switch back\n");
+ 		}
+-		//#endif
++		#endif
+ 	}
+ #endif
+ }
+@@ -1747,7 +1747,7 @@
+ 	return IRQ_HANDLED;
+ }
+ 
+-//#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
++#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
+ /* 2024/8/9, add for supporting type-c headphone detect bypass */
+ extern void register_ext_eint_handler(int (*phandler)(void));
+ 
+@@ -1779,7 +1779,7 @@
+ 	ret = queue_work(accdet->eint_workqueue, &accdet->eint_work);
+ 	return IRQ_HANDLED;
+ }
+-//#endif
++#endif
+ 
+ static irqreturn_t ex_eint_handler(int irq, void *data)
+ {
+@@ -2026,7 +2026,7 @@
+ 		/* eint use internal resister */
+ 		accdet_dts.eint_use_ext_res = 0x0;
+ 	}
+-//#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
++#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
+ 	/* 2024/8/9, add for supporting type-c headphone detect bypass*/
+ 	/* if headset eint0 disable, the pmic eint0 is not be used */
+ 	ret = of_property_read_u32(node,
+@@ -2037,7 +2037,7 @@
+ 		accdet_dts.headset_eint0_disable = 0;
+ 	}
+ 	register_ext_eint_handler(typec_sw_eint_handler);
+-//#endif
++#endif
+ 	/*Fix the headphone noise caused by low codec impedance*/
+ 	ret = of_property_read_u32(node,
+ 			"pull-high-impedance", &accdet_dts.pull_high_impedance);
+@@ -2232,7 +2232,7 @@
+ 	}
+ 	accdet_eint_high_level_support();
+ 
+-//#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
++#if IS_ENABLED(CONFIG_SND_SOC_OPLUS_TYPEC_SWITCH)
+ 	/* 2024/8/9, add for supporting type-c headphone detect bypass*/
+ 	/* pmic eint0 disable*/
+ 	if (accdet_dts.headset_eint0_disable) {
+@@ -2244,7 +2244,7 @@
+ 		/* accdet eint enable*/
+ 		accdet_write(0x250a, 0x4);
+ 	}
+-//#endif
++#endif
+ 	pr_info("%s done!\n", __func__);
+ }
+ 
+--- a/mt6768/mt6768-afe-clk.c
++++ b/mt6768/mt6768-afe-clk.c
+@@ -13,7 +13,7 @@
+ #include "mt6768-afe-clk.h"
+ #include "mtk_spm_sleep.h"
+ 
+-#if !defined(FPGA_EARLY_PORTING)
++#if !defined(FPGA_EARLY_PORTING) && IS_ENABLED(CONFIG_MTK_SPM_V4)
+ #include <mtk_idle.h>
+ #include <mtk_spm_resource_req.h>
+ #endif
+@@ -396,7 +396,7 @@
+ 		 __func__, afe_priv->dram_resource_counter);
+ 
+ 	mutex_lock(&mutex_request_dram);
+-#if !defined(FPGA_EARLY_PORTING)
++#if !defined(FPGA_EARLY_PORTING) && IS_ENABLED(CONFIG_MTK_SPM_V4)
+ 	if (afe_priv->dram_resource_counter == 0)
+ 		spm_resource_req(SPM_RESOURCE_USER_AUDIO, SPM_RESOURCE_ALL);
+ #endif
+@@ -415,7 +415,7 @@
+ 
+ 	mutex_lock(&mutex_request_dram);
+ 	afe_priv->dram_resource_counter--;
+-#if !defined(FPGA_EARLY_PORTING)
++#if !defined(FPGA_EARLY_PORTING) && IS_ENABLED(CONFIG_MTK_SPM_V4)
+ 	if (afe_priv->dram_resource_counter == 0)
+ 		spm_resource_req(SPM_RESOURCE_USER_AUDIO, SPM_RESOURCE_RELEASE);
+ #endif
+@@ -672,7 +672,7 @@
+ 		clk_disable_unprepare(afe_priv->clk[m_sel_id]);
+ }
+ 
+-#if !defined(FPGA_EARLY_PORTING)
++#if !defined(FPGA_EARLY_PORTING) && IS_ENABLED(CONFIG_MTK_SPM_V4)
+ enum {
+ 	aud_intbus_sel_26m = 0,
+ 	aud_intbus_sel_syspll_d1_d4,
+@@ -743,7 +743,7 @@
+ 		return PTR_ERR(afe_priv->topckgen);
+ 	}
+ 
+-#if !defined(FPGA_EARLY_PORTING)
++#if !defined(FPGA_EARLY_PORTING) && IS_ENABLED(CONFIG_MTK_SPM_V4)
+ 	mtk_idle_notifier_register(&mt6768_afe_idle_nfb);
+ 	/* callback for spm fm is playing */
+ 	RegisterConditionEnterSuspend(mtk_audio_condition_enter_suspend);
+--- a/mt6768/mt6768-afe-common.h
++++ b/mt6768/mt6768-afe-common.h
+@@ -59,6 +59,7 @@
+ 	MT6768_DAI_HOSTLESS_UL4,
+ 	MT6768_DAI_HOSTLESS_DSP_DL,
+ 	MT6768_DAI_NUM,
++	MT6768_DAI_EXTAMP = MT6768_DAI_NUM,
+ };
+ 
+ #define MT6768_RECORD_MEMIF MT6768_MEMIF_VUL12
+@@ -181,6 +182,7 @@
+ int mt6768_add_misc_control(struct snd_soc_component *platform);
+ 
+ int mt6768_set_local_afe(struct mtk_base_afe *afe);
++struct mtk_base_afe *mt6768_get_local_afe(void);
+ 
+ unsigned int mt6768_general_rate_transform(struct device *dev,
+ 					   unsigned int rate);
+--- a/mt6768/mt6768-afe-control.c
++++ b/mt6768/mt6768-afe-control.c
+@@ -23,6 +23,12 @@
+ 	return 0;
+ }
+ 
++struct mtk_base_afe *mt6768_get_local_afe(void)
++{
++	return local_afe;
++}
++EXPORT_SYMBOL_GPL(mt6768_get_local_afe);
++
+ enum {
+ 	MTK_AFE_RATE_130K = 7,
+ 	MTK_AFE_RATE_174K = 13,
+--- a/mt6768/mt6768-afe-gpio.c
++++ b/mt6768/mt6768-afe-gpio.c
+@@ -30,6 +30,10 @@
+ 	MT6768_AFE_GPIO_VOW_DAT_ON,
+ 	MT6768_AFE_GPIO_VOW_CLK_OFF,
+ 	MT6768_AFE_GPIO_VOW_CLK_ON,
++	MT6768_AFE_GPIO_EXTAMP_ON,
++	MT6768_AFE_GPIO_EXTAMP_OFF,
++	MT6768_AFE_GPIO_EXTAMP02_ON,
++	MT6768_AFE_GPIO_EXTAMP02_OFF,
+ 	MT6768_AFE_GPIO_GPIO_NUM
+ };
+ 
+@@ -56,6 +60,10 @@
+ 	[MT6768_AFE_GPIO_VOW_DAT_ON] = {"vow_dat_miso_on", false, NULL},
+ 	[MT6768_AFE_GPIO_VOW_CLK_OFF] = {"vow_clk_miso_off", false, NULL},
+ 	[MT6768_AFE_GPIO_VOW_CLK_ON] = {"vow_clk_miso_on", false, NULL},
++	[MT6768_AFE_GPIO_EXTAMP_ON] = {"extamp-pullhigh", false, NULL},
++	[MT6768_AFE_GPIO_EXTAMP_OFF] = {"extamp-pulllow", false, NULL},
++	[MT6768_AFE_GPIO_EXTAMP02_ON] = {"extamp-pullhigh02", false, NULL},
++	[MT6768_AFE_GPIO_EXTAMP02_OFF] = {"extamp-pulllow02", false, NULL},
+ };
+ 
+ static DEFINE_MUTEX(gpio_request_mutex);
+@@ -189,6 +197,15 @@
+ 					       MT6768_AFE_GPIO_VOW_DAT_OFF);
+ 		}
+ 		break;
++	case MT6768_DAI_EXTAMP:
++		if (enable) {
++			mt6768_afe_gpio_select(afe, MT6768_AFE_GPIO_EXTAMP_ON);
++			mt6768_afe_gpio_select(afe, MT6768_AFE_GPIO_EXTAMP02_ON);
++		} else {
++			mt6768_afe_gpio_select(afe, MT6768_AFE_GPIO_EXTAMP_OFF);
++			mt6768_afe_gpio_select(afe, MT6768_AFE_GPIO_EXTAMP02_OFF);
++		}
++		break;
+ 	default:
+ 		mutex_unlock(&gpio_request_mutex);
+ 		dev_warn(afe->dev, "%s(), invalid dai %d\n", __func__, dai);
+@@ -199,3 +216,5 @@
+ 	return 0;
+ }
+ 
++
++EXPORT_SYMBOL_GPL(mt6768_afe_gpio_request);
+--- a/mt6768/mt6768-mt6358.c
++++ b/mt6768/mt6768-mt6358.c
+@@ -5,6 +5,7 @@
+ // Copyright (c) 2022 MediaTek Inc.
+ // Author: Gang Feng <gang.feng@mediatek.com>
+ 
++#include <linux/delay.h>
+ #include <linux/module.h>
+ #include <linux/pm_runtime.h>
+ #include <sound/pcm_params.h>
+@@ -84,6 +85,7 @@
+ {
+ 	struct snd_soc_dapm_context *dapm = w->dapm;
+ 	struct snd_soc_card *card = dapm->card;
++	struct mtk_base_afe *afe = mt6768_get_local_afe();
+ 
+ 	dev_info(card->dev, "%s(), event %d\n", __func__, event);
+ 
+@@ -92,12 +94,28 @@
+ 		/* spk amp on control */
+ #if IS_ENABLED(CONFIG_AW862xx_HAPTIC)
+ 		ref_ext_amp_switch(true);
++#else
++		if (afe) {
++			mt6768_afe_gpio_request(afe, false, MT6768_DAI_EXTAMP, 0);
++			udelay(5);
++			mt6768_afe_gpio_request(afe, true, MT6768_DAI_EXTAMP, 0);
++			udelay(5);
++			mt6768_afe_gpio_request(afe, false, MT6768_DAI_EXTAMP, 0);
++			udelay(5);
++			mt6768_afe_gpio_request(afe, true, MT6768_DAI_EXTAMP, 0);
++			udelay(5000);
++		}
+ #endif
+ 		break;
+ 	case SND_SOC_DAPM_PRE_PMD:
+ 		/* spk amp off control */
+ #if IS_ENABLED(CONFIG_AW862xx_HAPTIC)
+ 		ref_ext_amp_switch(false);
++#else
++		if (afe) {
++			mt6768_afe_gpio_request(afe, false, MT6768_DAI_EXTAMP, 0);
++			udelay(500);
++		}
+ #endif
+ 		break;
+ 	default:

@@ -5,6 +5,8 @@
 &gce {
 	interrupt-parent = <&sysirq>;
 	interrupts = <GIC_SPI 170 IRQ_TYPE_LEVEL_LOW>;
+	/* Drop the unbound gce_mbox_sec supplier so fw_devlink binds MDP (/dev/mtk_cmdq). */
+	mboxes = <&gce_mbox 11 0 1>, <&gce_mbox 13 0 1>;
 };
 
 &{/dip1@15022000} {

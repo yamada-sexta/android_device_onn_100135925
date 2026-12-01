@@ -1,0 +1,11 @@
+--- a/drivers/misc/mediatek/scp/cm4/scp_feature_define.h
++++ b/drivers/misc/mediatek/scp/cm4/scp_feature_define.h
+@@ -39,7 +39,7 @@
+ #define SCP_REGISTER_SUB_SENSOR		(1)
+ 
+ /* emi mpu define, depends on legacy emi config option */
+-#define ENABLE_SCP_EMI_PROTECTION	(1)
++#define ENABLE_SCP_EMI_PROTECTION	(0)
+ 
+ #define MPU_DOMAIN_D0                    0
+ #define MPU_DOMAIN_D3                    3

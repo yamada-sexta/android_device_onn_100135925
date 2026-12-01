@@ -1,0 +1,37 @@
+diff --git a/cros_gralloc/cros_gralloc_helpers.cc b/cros_gralloc/cros_gralloc_helpers.cc
+index b18277c..6082581 100644
+--- a/cros_gralloc/cros_gralloc_helpers.cc
++++ b/cros_gralloc/cros_gralloc_helpers.cc
+@@ -73,7 +73,13 @@ uint32_t cros_gralloc_convert_format(int format)
+ 	case HAL_PIXEL_FORMAT_Y16:
+ 		return DRM_FORMAT_R16;
+ 	case HAL_PIXEL_FORMAT_YV12:
++	case 0x32315679: /* MediaTek HAL_PIXEL_FORMAT_YV12_MTK ('y','V','1','2') */
+ 		return DRM_FORMAT_YVU420_ANDROID;
++	case HAL_PIXEL_FORMAT_YCrCb_420_SP:
++		return DRM_FORMAT_NV21;
++	case 0x00001000: /* MediaTek HAL_PIXEL_FORMAT_NV12 */
++	case 0x7f000001: /* MediaTek HAL_PIXEL_FORMAT_NV12_BLK */
++		return DRM_FORMAT_NV12;
+ #if ANDROID_API_LEVEL >= 29
+ 	case HAL_PIXEL_FORMAT_RGBA_FP16:
+ 		return DRM_FORMAT_ABGR16161616F;
+diff --git a/dumb_driver.c b/dumb_driver.c
+index 98c9ba7..05309a0 100644
+--- a/dumb_driver.c
++++ b/dumb_driver.c
+@@ -48,7 +48,13 @@ static int dumb_driver_init(struct driver *drv)
+ 	drv_modify_combination(drv, DRM_FORMAT_NV12, &LINEAR_METADATA,
+ 			       BO_USE_HW_VIDEO_ENCODER | BO_USE_HW_VIDEO_DECODER |
+ 				   BO_USE_CAMERA_READ | BO_USE_CAMERA_WRITE);
+-	drv_modify_combination(drv, DRM_FORMAT_NV21, &LINEAR_METADATA, BO_USE_HW_VIDEO_ENCODER);
++	drv_modify_combination(drv, DRM_FORMAT_NV21, &LINEAR_METADATA,
++			       BO_USE_HW_VIDEO_ENCODER | BO_USE_HW_VIDEO_DECODER |
++				   BO_USE_CAMERA_READ | BO_USE_CAMERA_WRITE);
++	drv_modify_combination(drv, DRM_FORMAT_YVU420, &LINEAR_METADATA,
++			       BO_USE_HW_VIDEO_ENCODER | BO_USE_HW_VIDEO_DECODER);
++	drv_modify_combination(drv, DRM_FORMAT_YVU420_ANDROID, &LINEAR_METADATA,
++			       BO_USE_HW_VIDEO_ENCODER | BO_USE_HW_VIDEO_DECODER);
+ 
+ 	return drv_modify_linear_combinations(drv);
+ }

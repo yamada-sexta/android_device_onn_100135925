@@ -1,0 +1,6 @@
+; Allow the 6.12 VCU descriptor bridge (receive_fd) to install Codec2,
+; minigbm allocator, and client app MediaCodec DMA-BUF descriptors into vpud_native.
+(allow vpud_native mtk_hal_c2 (fd (use)))
+(allow vpud_native hal_graphics_allocator_default (fd (use)))
+(allow vpud_native mediacodec (fd (use)))
+(allow vpud_native appdomain (fd (use)))

@@ -1,0 +1,36 @@
+--- a/drivers/dma-buf/heaps/system_heap.c
++++ b/drivers/dma-buf/heaps/system_heap.c
+@@ -26,6 +26,8 @@
+ 
+ static struct dma_heap *sys_heap;
+ static struct dma_heap *sys_uncached_heap;
++static struct dma_heap *mtk_mm_heap;
++static struct dma_heap *mtk_mm_uncached_heap;
+ 
+ struct system_heap_buffer {
+ 	struct dma_heap *heap;
+@@ -540,7 +542,24 @@ static int system_heap_create(void)
+ 	if (IS_ERR(sys_uncached_heap))
+ 		return PTR_ERR(sys_uncached_heap);
+ 
++	exp_info.name = "mtk_mm";
++	exp_info.ops = &system_heap_ops;
++	exp_info.priv = NULL;
++
++	mtk_mm_heap = dma_heap_add(&exp_info);
++	if (IS_ERR(mtk_mm_heap))
++		return PTR_ERR(mtk_mm_heap);
++
++	exp_info.name = "mtk_mm-uncached";
++	exp_info.ops = &system_uncached_heap_ops;
++	exp_info.priv = NULL;
++
++	mtk_mm_uncached_heap = dma_heap_add(&exp_info);
++	if (IS_ERR(mtk_mm_uncached_heap))
++		return PTR_ERR(mtk_mm_uncached_heap);
++
+ 	dma_coerce_mask_and_coherent(dma_heap_get_dev(sys_uncached_heap), DMA_BIT_MASK(64));
++	dma_coerce_mask_and_coherent(dma_heap_get_dev(mtk_mm_uncached_heap), DMA_BIT_MASK(64));
+ 	mb(); /* make sure we only set allocate after dma_mask is set */
+ 	system_uncached_heap_ops.allocate = system_uncached_heap_allocate;
+ 

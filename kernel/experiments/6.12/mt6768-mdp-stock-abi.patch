@@ -1,0 +1,31 @@
+--- /home/yamada/Repos/android_device_onn_100135925/workspace/kernel/t402aa-612/vendor/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/mdp/mdp_def.h	2026-11-30 19:48:33.534336781 -0600
++++ /home/yamada/Repos/android_device_onn_100135925/workspace/kernel/t402aa-612/probe-t402aa-camera-mdp-provider/mdp_def.h	2026-12-01 11:57:55.376263814 -0600
+@@ -12,7 +12,7 @@
+ #include "cmdq_subsys_common.h"
+ #include "mdp_event_common.h"
+ 
+-#define MDP_DRIVER_DEVICE_NAME         "mtk_mdp"
++#define MDP_DRIVER_DEVICE_NAME         "mtk_cmdq"
+ 
+ /* #define MDP_COMMON_ENG_SUPPORT */
+ #ifdef MDP_COMMON_ENG_SUPPORT
+@@ -401,6 +401,8 @@
+ 
+ 	/* client extension feature */
+ 	uint64_t extension;
++	bool mtee;
++	int32_t sec_id;
+ };
+ 
+ struct cmdq_v3_replace_struct {
+@@ -439,6 +441,10 @@
+ 	struct cmdqSecDataStruct secData;
+ 	/* [IN] CPR position */
+ 	struct cmdq_v3_replace_struct replace_instr;
++	/* [IN] use SRAM buffer or not */
++	bool use_sram_buffer;
++	/* [IN] SRAM buffer owner name */
++	char sram_owner_name[32];
+ 	/* [IN] set to non-zero to enable register debug dump. */
+ 	uint32_t debugRegDump;
+ 	/* [Reserved] This is for CMDQ driver usage itself.
