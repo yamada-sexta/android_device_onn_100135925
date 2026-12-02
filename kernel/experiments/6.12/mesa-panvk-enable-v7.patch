@@ -21,6 +21,32 @@ index 1404396..f0a2479 100644
     struct pan_image_layout_constraints plane_layout = {
        .offset_B = 0,
     };
+diff --git a/src/panfrost/vulkan/panvk_instance.c b/src/panfrost/vulkan/panvk_instance.c
+index e2d61d1..47ba821 100644
+--- a/src/panfrost/vulkan/panvk_instance.c
++++ b/src/panfrost/vulkan/panvk_instance.c
+@@ -336,8 +336,19 @@ PFN_vkVoidFunction
+ panvk_GetInstanceProcAddr(VkInstance _instance, const char *pName)
+ {
+    VK_FROM_HANDLE(panvk_instance, instance, _instance);
+-   return vk_instance_get_proc_addr(&instance->vk, &panvk_instance_entrypoints,
+-                                    pName);
++   PFN_vkVoidFunction func = vk_instance_get_proc_addr(
++      &instance->vk, &panvk_instance_entrypoints, pName);
++#if DETECT_OS_ANDROID
++   /* Android 17 libvulkan.so SupportsSurfaceFormat() calls
++    * driver.GetPhysicalDeviceImageFormatProperties2 without null-checking
++    * even when the app created a Vulkan 1.0 VkInstance.
++    */
++   if (func == NULL && instance != NULL && pName != NULL &&
++       strcmp(pName, "vkGetPhysicalDeviceImageFormatProperties2") == 0) {
++      return vk_instance_get_proc_addr_unchecked(&instance->vk, pName);
++   }
++#endif
++   return func;
+ }
+ 
+ /* The loader wants us to expose a second GetInstanceProcAddr function
 diff --git a/src/panfrost/vulkan/panvk_physical_device.c b/src/panfrost/vulkan/panvk_physical_device.c
 index bac2635..e7e7e5f 100644
 --- a/src/panfrost/vulkan/panvk_physical_device.c
