@@ -113,6 +113,9 @@
 	compatible = "mediatek,mt6768-dsi", "mediatek,mt8183-dsi";
 	interrupt-parent = <&sysirq>;
 	interrupts = <GIC_SPI 238 IRQ_TYPE_LEVEL_LOW>;
+	clocks = <&mmsys_config CLK_MM_DSI0>, <&mmsys_config CLK_MM_DIG_DSI>,
+		 <&mipi_tx_config0>, <&mmsys_config CLK_MM_IMG_DL_RELAY>;
+	clock-names = "engine", "digital", "hs", "relay";
 	power-domains = <&scpsys MT6768_POWER_DOMAIN_DISP>;
 	#address-cells = <1>;
 	#size-cells = <0>;
