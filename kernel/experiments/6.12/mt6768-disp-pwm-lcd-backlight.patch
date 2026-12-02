@@ -1,0 +1,202 @@
+--- a/drivers/pwm/pwm-mtk-disp.c
++++ b/drivers/pwm/pwm-mtk-disp.c
+@@ -77,13 +77,28 @@
+ 	if (state->polarity != PWM_POLARITY_NORMAL)
+ 		return -EINVAL;
+ 
+-	if (!state->enabled && mdp->enabled) {
+-		mtk_disp_pwm_update_bits(mdp, DISP_PWM_EN,
+-					 mdp->data->enable_mask, 0x0);
+-		clk_disable_unprepare(mdp->clk_mm);
+-		clk_disable_unprepare(mdp->clk_main);
++	if (!state->enabled || state->duty_cycle == 0) {
++		if (mdp->enabled) {
++			if (mdp->data->has_commit) {
++				mtk_disp_pwm_update_bits(mdp, mdp->data->con1,
++							 PWM_HIGH_WIDTH_MASK,
++							 1 << PWM_HIGH_WIDTH_SHIFT);
++			}
++			mtk_disp_pwm_update_bits(mdp, DISP_PWM_EN,
++						 mdp->data->enable_mask, 0x0);
++			if (mdp->data->has_commit) {
++				mtk_disp_pwm_update_bits(mdp, mdp->data->commit,
++							 mdp->data->commit_mask,
++							 mdp->data->commit_mask);
++				mtk_disp_pwm_update_bits(mdp, mdp->data->commit,
++							 mdp->data->commit_mask,
++							 0x0);
++			}
++			clk_disable_unprepare(mdp->clk_mm);
++			clk_disable_unprepare(mdp->clk_main);
+ 
+-		mdp->enabled = false;
++			mdp->enabled = false;
++		}
+ 		return 0;
+ 	}
+ 
+@@ -131,6 +146,8 @@
+ 		period--;
+ 
+ 	high_width = mul_u64_u64_div_u64(state->duty_cycle, rate, div);
++	if (high_width == 0)
++		high_width = 1;
+ 	value = period | (high_width << PWM_HIGH_WIDTH_SHIFT);
+ 
+ 	if (mdp->data->bls_debug && !mdp->data->has_commit) {
+@@ -153,6 +170,9 @@
+ 				 PWM_PERIOD_MASK | PWM_HIGH_WIDTH_MASK,
+ 				 value);
+ 
++	mtk_disp_pwm_update_bits(mdp, DISP_PWM_EN, mdp->data->enable_mask,
++				 mdp->data->enable_mask);
++
+ 	if (mdp->data->has_commit) {
+ 		mtk_disp_pwm_update_bits(mdp, mdp->data->commit,
+ 					 mdp->data->commit_mask,
+@@ -161,9 +181,6 @@
+ 					 mdp->data->commit_mask,
+ 					 0x0);
+ 	}
+-
+-	mtk_disp_pwm_update_bits(mdp, DISP_PWM_EN, mdp->data->enable_mask,
+-				 mdp->data->enable_mask);
+ 	mdp->enabled = true;
+ 
+ 	return 0;
+@@ -284,6 +301,16 @@
+ 	.commit_mask = 0x1,
+ };
+ 
++static const struct mtk_pwm_data mt6768_pwm_data = {
++	.enable_mask = BIT(0),
++	.con0 = 0x18,
++	.con0_sel = 0x0,
++	.con1 = 0x1c,
++	.has_commit = true,
++	.commit = 0x0c,
++	.commit_mask = 0x1,
++};
++
+ static const struct mtk_pwm_data mt8183_pwm_data = {
+ 	.enable_mask = BIT(0),
+ 	.con0 = 0x18,
+@@ -297,6 +324,7 @@
+ static const struct of_device_id mtk_disp_pwm_of_match[] = {
+ 	{ .compatible = "mediatek,mt2701-disp-pwm", .data = &mt2701_pwm_data},
+ 	{ .compatible = "mediatek,mt6595-disp-pwm", .data = &mt8173_pwm_data},
++	{ .compatible = "mediatek,mt6768-disp-pwm", .data = &mt6768_pwm_data},
+ 	{ .compatible = "mediatek,mt8173-disp-pwm", .data = &mt8173_pwm_data},
+ 	{ .compatible = "mediatek,mt8183-disp-pwm", .data = &mt8183_pwm_data},
+ 	{ }
+--- a/drivers/video/backlight/pwm_bl.c
++++ b/drivers/video/backlight/pwm_bl.c
+@@ -11,6 +11,8 @@
+ #include <linux/kernel.h>
+ #include <linux/init.h>
+ #include <linux/platform_device.h>
++#include <linux/leds.h>
++#include <linux/of.h>
+ #include <linux/backlight.h>
+ #include <linux/err.h>
+ #include <linux/pwm.h>
+@@ -34,8 +36,33 @@
+ 	void			(*notify_after)(struct device *,
+ 					int brightness);
+ 	void			(*exit)(struct device *);
++#if IS_ENABLED(CONFIG_LEDS_CLASS)
++	struct platform_device	*led_pdev;
++	struct led_classdev	led_cdev;
++	struct backlight_device	*bl;
++#endif
+ };
+ 
++#if IS_ENABLED(CONFIG_LEDS_CLASS)
++static int pwm_bl_led_brightness_set(struct led_classdev *cdev,
++				     enum led_brightness brightness)
++{
++	struct pwm_bl_data *pb = container_of(cdev, struct pwm_bl_data, led_cdev);
++
++	if (!pb->bl)
++		return -ENODEV;
++
++	return backlight_device_set_brightness(pb->bl, brightness);
++}
++
++static enum led_brightness pwm_bl_led_brightness_get(struct led_classdev *cdev)
++{
++	struct pwm_bl_data *pb = container_of(cdev, struct pwm_bl_data, led_cdev);
++
++	return pb->bl ? pb->bl->props.brightness : 0;
++}
++#endif
++
+ static void pwm_backlight_power_on(struct pwm_bl_data *pb)
+ {
+ 	int err;
+@@ -457,6 +484,12 @@
+ 		data = &defdata;
+ 	}
+ 
++	if (of_machine_is_compatible("onn,t402aa")) {
++		data->levels = NULL;
++		data->max_brightness = 255;
++		data->dft_brightness = 160;
++	}
++
+ 	if (data->init) {
+ 		ret = data->init(&pdev->dev);
+ 		if (ret < 0)
+@@ -603,6 +636,38 @@
+ 	bl->props.power = pwm_backlight_initial_power_state(pb);
+ 	backlight_update_status(bl);
+ 
++#if IS_ENABLED(CONFIG_LEDS_CLASS)
++	if (of_machine_is_compatible("onn,t402aa")) {
++		pb->bl = bl;
++		pb->led_pdev = platform_device_register_simple("disp_leds",
++							       PLATFORM_DEVID_NONE,
++							       NULL, 0);
++		if (IS_ERR(pb->led_pdev)) {
++			dev_warn(&pdev->dev,
++				 "failed to register disp_leds platform device: %pe\n",
++				 pb->led_pdev);
++			pb->led_pdev = NULL;
++		} else {
++			pb->led_cdev.name = "lcd-backlight";
++			pb->led_cdev.max_brightness = props.max_brightness;
++			pb->led_cdev.brightness = bl->props.brightness;
++			pb->led_cdev.brightness_set_blocking =
++				pwm_bl_led_brightness_set;
++			pb->led_cdev.brightness_get =
++				pwm_bl_led_brightness_get;
++			ret = led_classdev_register(&pb->led_pdev->dev,
++						    &pb->led_cdev);
++			if (ret) {
++				dev_warn(&pdev->dev,
++					 "failed to register lcd-backlight LED: %d\n",
++					 ret);
++				platform_device_unregister(pb->led_pdev);
++				pb->led_pdev = NULL;
++			}
++		}
++	}
++#endif
++
+ 	platform_set_drvdata(pdev, bl);
+ 	return 0;
+ 
+@@ -618,6 +683,13 @@
+ 	struct pwm_bl_data *pb = bl_get_data(bl);
+ 	struct pwm_state state;
+ 
++#if IS_ENABLED(CONFIG_LEDS_CLASS)
++	if (pb->led_pdev) {
++		led_classdev_unregister(&pb->led_cdev);
++		platform_device_unregister(pb->led_pdev);
++		pb->led_pdev = NULL;
++	}
++#endif
+ 	backlight_device_unregister(bl);
+ 	pwm_backlight_power_off(pb);
+ 	pwm_get_state(pb->pwm, &state);
