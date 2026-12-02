@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+
+&{/} {
+	t402aa_cpufreq: t402aa-cpufreq {
+		compatible = "mediatek,mt-cpufreq";
+		vproc11-supply = <&mt_pmic_vproc11_buck_reg>;
+		vproc12-supply = <&mt_pmic_vproc12_buck_reg>;
+		vsram-proc11-supply = <&mt_pmic_vsram_proc11_ldo_reg>;
+		vsram-proc12-supply = <&mt_pmic_vsram_proc12_ldo_reg>;
+	};
+};
+
+&mali {
+	sram-supply = <&mt_pmic_vsram_gpu_ldo_reg>;
+	clocks = <&mfg_cfg 0>,
+		 <&topckgen 84>,
+		 <&topckgen 38>,
+		 <&topckgen 6>,
+		 <&apmixed 4>;
+	clock-names = "core", "mfg_sel", "mfgpll_ck", "syspll_d3", "mfgpll";
+};

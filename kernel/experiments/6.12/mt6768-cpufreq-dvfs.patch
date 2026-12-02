@@ -1,0 +1,10 @@
+--- a/Makefile.t402aa
++++ b/Makefile.t402aa
+@@ -7,6 +7,7 @@
+ obj-y += drivers/clk/mediatek/
+ obj-y += drivers/input/keyboard/
+ obj-y += drivers/soc/mediatek/
++obj-y += drivers/soc/mediatek/mt6768-cpufreq.o
+ obj-y += drivers/regulator/
+ obj-y += drivers/pinctrl/mediatek/
+ obj-y += drivers/i2c/busses/
