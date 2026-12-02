@@ -1,0 +1,72 @@
+--- a/drivers/memory/mtk-smi.c
++++ b/drivers/memory/mtk-smi.c
+@@ -192,6 +192,7 @@
+ 	const struct mtk_smi_common_plat *plat;
+ 	struct mtk_smi_qos		qos;
+ 	u32				bwl[SMI_COMMON_LARB_NR_MAX];
++	u32				bus_sel;
+ };
+ 
+ struct mtk_smi_larb { /* larb: local arbiter */
+@@ -904,6 +905,7 @@
+ 	}
+ 
+ 	spin_lock_init(&common->qos.lock);
++	common->bus_sel = common->plat->bus_sel;
+ 	if (common->plat->bwl)
+ 		memcpy(common->bwl, common->plat->bwl,
+ 		       common->plat->bwl_count * sizeof(common->bwl[0]));
+@@ -925,7 +927,6 @@
+ {
+ 	struct mtk_smi *common = dev_get_drvdata(dev);
+ 	const struct mtk_smi_reg_pair *init = common->plat->init;
+-	u32 bus_sel = common->plat->bus_sel; /* default is 0 */
+ 	unsigned int count = common->plat->init_count ?: SMI_COMMON_INIT_REGS_NR;
+ 	unsigned long flags;
+ 	int ret, i;
+@@ -940,8 +941,8 @@
+ 	for (i = 0; i < count && init && init[i].offset; i++)
+ 		writel_relaxed(init[i].value, common->base + init[i].offset);
+ 
+-	writel(bus_sel, common->base + SMI_BUS_SEL);
+ 	spin_lock_irqsave(&common->qos.lock, flags);
++	writel(common->bus_sel, common->base + SMI_BUS_SEL);
+ 	for (i = 0; i < common->plat->bwl_count; i++)
+ 		writel_relaxed(common->bwl[i], common->base + SMI_L1ARB(i));
+ 	common->qos.online = true;
+@@ -996,6 +997,25 @@
+ 		return NULL;
+ 	return dev_get_drvdata(larb->smi_common_dev);
+ }
++
++/* Stock MT6768 ICFP selects the secondary path for camera larb 3. */
++void mtk_smi_mt6768_camera_route(struct device *dev, bool enabled)
++{
++	struct mtk_smi *common = mtk_smi_qos_common(dev);
++	unsigned long flags;
++
++	if (!common || common->plat != &mtk_smi_common_mt6768)
++		return;
++
++	spin_lock_irqsave(&common->qos.lock, flags);
++	common->bus_sel = common->plat->bus_sel;
++	if (enabled)
++		common->bus_sel |= F_MMU1_LARB(3);
++	if (common->qos.online)
++		writel(common->bus_sel, common->base + SMI_BUS_SEL);
++	spin_unlock_irqrestore(&common->qos.lock, flags);
++}
++EXPORT_SYMBOL_GPL(mtk_smi_mt6768_camera_route);
+ 
+ void mtk_smi_common_bw_set(struct device *dev, u32 port, u32 val)
+ {
+--- a/include/soc/mediatek/smi.h
++++ b/include/soc/mediatek/smi.h
+@@ -25,6 +25,7 @@
+ 	unsigned char  bank[32];
+ };
+ 
++void mtk_smi_mt6768_camera_route(struct device *dev, bool enabled);
+ void mtk_smi_common_bw_set(struct device *dev, u32 port, u32 val);
+ void mtk_smi_common_ostdl_set(struct device *dev, u32 port, bool is_write, u32 val);
+ void mtk_smi_larb_bw_set(struct device *dev, u32 port, u32 val);

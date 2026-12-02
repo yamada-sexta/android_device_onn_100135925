@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+
+&dsi0 {
+	/*
+	 * MT6768 DSI0 hardware requires MMSYS_CG_CON0 bit 28 (CLK_MM_IMG_DL_RELAY)
+	 * alongside CLK_MM_DSI0 (17) and CLK_MM_DIG_DSI (30), matching stock 4.19
+	 * ddp_dsi.c. Without this reference, MDP camera jobs gate bit 28 on exit
+	 * and cut DSI0's clock.
+	 */
+	clocks = <&mmsys_config 17>, <&mmsys_config 30>,
+		 <&mipi_tx_config0>, <&mmsys_config 28>;
+	clock-names = "engine", "digital", "hs", "relay";
+};
