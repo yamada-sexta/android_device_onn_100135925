@@ -1,0 +1,15 @@
+--- a/drivers/gpu/drm/mediatek/mtk_crtc.c
++++ b/drivers/gpu/drm/mediatek/mtk_crtc.c
+@@ -815,8 +815,10 @@
+ 				   mtk_crtc->cmdq_vblank_cnt == 0,
+ 				   msecs_to_jiffies(500));
+ #endif
+-	/* Wait for planes to be disabled */
+-	drm_crtc_wait_one_vblank(crtc);
++	/*
++	 * DRM disable_outputs() runs bridge post_disable (mtk_dsi_poweroff)
++	 * before crtc atomic_disable, so DSI scanout/vblank is already stopped.
++	 */
+ 
+ 	drm_crtc_vblank_off(crtc);
+ 	mtk_crtc_ddp_hw_fini(mtk_crtc);

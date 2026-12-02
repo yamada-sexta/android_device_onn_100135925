@@ -1,0 +1,60 @@
+--- a/drivers/soc/mediatek/mtk-dvfsrc.c
++++ b/drivers/soc/mediatek/mtk-dvfsrc.c
+@@ -1701,17 +1701,40 @@
+ #ifdef DVFSRC_OPP_BW_QUERY
+ 	dram_type = dvfsrc->dram_type;
+ #endif
++	if (dvfsrc->dram_type >= dvfsrc->dvd->num_opp_desc) {
++		dev_warn(dvfsrc->dev,
++			 "dram_type %u out of range (max %u), falling back to 0\n",
++			 dvfsrc->dram_type, dvfsrc->dvd->num_opp_desc);
++		dvfsrc->dram_type = 0;
++	}
+ 	if (dvfsrc->dvd->query_opp_count)
+ 		dvfsrc->num_opp = dvfsrc->dvd->query_opp_count(dvfsrc);
+ 
+ 	dvfsrc->curr_opps = &dvfsrc->dvd->opps_desc[dvfsrc->dram_type];
++	if (dvfsrc->dvfsrc_enable) {
++		u32 basic_ctrl = dvfsrc_read(dvfsrc, DVFSRC_BASIC_CONTROL);
++		u32 level = dvfsrc_read(dvfsrc, DVFSRC_LEVEL);
++
++		dev_info(dvfsrc->dev,
++			 "dvfs enabled: dram_type=%u num_opp=%u basic_ctrl=0x%x level=0x%x\n",
++			 dvfsrc->dram_type, dvfsrc->curr_opps->num_opp,
++			 basic_ctrl, level);
++		if (!dvfsrc->curr_opps->opps || !(basic_ctrl & BIT(0))) {
++			dev_info(dvfsrc->dev,
++				 "dvfs disabled: opps=%s basic_ctrl=0x%x\n",
++				 dvfsrc->curr_opps->opps ? "ok" : "null",
++				 basic_ctrl);
++			dvfsrc->dvfsrc_enable = false;
++		}
++	}
+ 	platform_set_drvdata(pdev, dvfsrc);
+ 
+-	ret = devm_request_threaded_irq(dvfsrc->dev, platform_get_irq(pdev, 0),
+-					NULL, mtk_dvfsrc_irq_handler_thread,
+-					IRQF_ONESHOT | IRQF_TRIGGER_NONE,
+-					"dvfsrc", dvfsrc);
+-	if (!ret) {
++	ret = platform_get_irq_optional(pdev, 0);
++	if (ret > 0 &&
++	    !devm_request_threaded_irq(dvfsrc->dev, ret, NULL,
++				       mtk_dvfsrc_irq_handler_thread,
++				       IRQF_ONESHOT | IRQF_TRIGGER_NONE,
++				       "dvfsrc", dvfsrc)) {
+ 		dvfsrc->irq_counter = 0;
+ 		dvfsrc_write(dvfsrc, DVFSRC_INT_EN, dvfsrc_read(dvfsrc, DVFSRC_INT_EN) | 0x2);
+ 		dev_info(dvfsrc->dev, "DVFSRC IRQ Enable\n");
+@@ -2254,9 +2273,9 @@
+ };
+ 
+ static const struct dvfsrc_opp_desc dvfsrc_opp_mt6768_desc[] = {
+-	{0},
++	DVFSRC_OPP_DESC(dvfsrc_opp_mt6768),
+ 	DVFSRC_OPP_DESC(dvfsrc_opp_mt6768),
+-	{0},
++	DVFSRC_OPP_DESC(dvfsrc_opp_mt6768),
+ 	DVFSRC_OPP_DESC(dvfsrc_opp_mt6768),
+ };
+ 

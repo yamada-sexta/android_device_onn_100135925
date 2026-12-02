@@ -1,0 +1,28 @@
+--- a/drivers/firmware/psci/psci.c
++++ b/drivers/firmware/psci/psci.c
+@@ -544,6 +544,11 @@
+ 	if (!IS_ENABLED(CONFIG_SUSPEND))
+ 		return;
+ 
++	if (of_machine_is_compatible("onn,t402aa")) {
++		pr_info("Skipping PSCI SYSTEM_SUSPEND on onn,t402aa; using s2idle\n");
++		return;
++	}
++
+ 	ret = psci_features(PSCI_FN_NATIVE(1_0, SYSTEM_SUSPEND));
+ 
+ 	if (ret != PSCI_RET_NOT_SUPPORTED)
+--- a/drivers/cpuidle/cpuidle-psci.c
++++ b/drivers/cpuidle/cpuidle-psci.c
+@@ -416,6 +416,11 @@
+ 	struct cpuidle_driver *drv;
+ 	struct cpuidle_device *dev;
+ 
++	if (of_machine_is_compatible("onn,t402aa")) {
++		pr_info("Skipping SPM-dependent PSCI cpuidle states on onn,t402aa; using WFI\n");
++		return -ENODEV;
++	}
++
+ 	for_each_possible_cpu(cpu) {
+ 		ret = psci_idle_init_cpu(&pdev->dev, cpu);
+ 		if (ret)

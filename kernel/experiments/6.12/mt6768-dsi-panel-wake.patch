@@ -96,20 +96,7 @@
  	writel(0, dsi->regs + DSI_INTEN);
  	disable_irq(dsi->irq);
  	mtk_dsi_reset_engine(dsi);
-@@ -844,6 +885,12 @@
- 	struct mtk_dsi *dsi = bridge_to_dsi(bridge);
- 
- 	mtk_output_dsi_disable(dsi);
-+
-+	/* Keep the powered link in LP command mode for panel unprepare. */
-+	if (dsi->driver_data->cmd_switch_poll_busy && dsi->refcount &&
-+	    (readl(dsi->regs + DSI_MODE_CTRL) & MODE) &&
-+	    mtk_dsi_mt6768_stop_video(dsi))
-+		dev_warn(dsi->dev, "DSI busy before panel unprepare\n");
- }
- 
- static void mtk_dsi_bridge_atomic_enable(struct drm_bridge *bridge,
-@@ -1130,8 +1177,12 @@
+@@ -1130,8 +1171,12 @@
  
  	dsi_mode = readl(dsi->regs + DSI_MODE_CTRL);
  	if (dsi_mode & MODE) {
@@ -124,16 +111,20 @@
  		if (ret)
  			goto restore_dsi_mode;
  	}
-@@ -1181,6 +1232,8 @@
+@@ -1181,8 +1226,11 @@
  restore_dsi_mode:
- 	if (dsi_mode & MODE) {
+-	if (dsi_mode & MODE) {
++	if ((dsi_mode & MODE) &&
++	    (!dsi->driver_data->cmd_switch_poll_busy || dsi->enabled)) {
  		mtk_dsi_set_mode(dsi);
 +		if (dsi->driver_data->cmd_switch_poll_busy)
 +			mtk_dsi_clk_hs_mode(dsi, true);
  		mtk_dsi_start(dsi);
  	}
  
-@@ -1285,6 +1338,15 @@
+ 	return ret < 0 ? ret : recv_cnt;
+ }
+@@ -1285,6 +1333,15 @@
  	.reg_shadow_dbg_off = 0x190,
  	.has_shadow_ctl = true,
  	.has_size_ctl = true,

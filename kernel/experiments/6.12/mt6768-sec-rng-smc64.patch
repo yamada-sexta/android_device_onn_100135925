@@ -1,0 +1,28 @@
+--- a/Makefile.t402aa
++++ b/Makefile.t402aa
+@@ -12,6 +12,7 @@
+ obj-y += drivers/misc/mediatek/boot_common/
+ obj-y += drivers/mmc/host/
+ obj-y += drivers/tee/
++obj-$(CONFIG_HW_RANDOM_SECURE) += drivers/char/hw_random/sec-rng.o
+ obj-$(CONFIG_MTK_ENABLE_GENIEZONE) += drivers/misc/mediatek/geniezone/
+ 
+ obj-$(CONFIG_USB_MTK_HDRC) += drivers/misc/mediatek/usb/usb20/
+--- a/drivers/char/hw_random/sec-rng.c
++++ b/drivers/char/hw_random/sec-rng.c
+@@ -15,8 +15,14 @@
+ #define SEC_RND_SIZE	(sizeof(u32) * SMC_RET_NUM)
+ #define MT67XX_RNG_MAGIC	0x74726e67
+ 
++#ifdef CONFIG_ARM64
++#define HWRNG_SMC_CONVENTION	ARM_SMCCC_SMC_64
++#else
++#define HWRNG_SMC_CONVENTION	ARM_SMCCC_SMC_32
++#endif
++
+ #define HWRNG_SMC_FAST_CALL_VAL(func_num) \
+-	ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, ARM_SMCCC_SMC_32, \
++	ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, HWRNG_SMC_CONVENTION, \
+ 			   ARM_SMCCC_OWNER_SIP, (func_num))
+ 
+ #define to_sec_rng(p)	container_of(p, struct sec_rng_priv, rng)
