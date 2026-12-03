@@ -2,6 +2,8 @@
 /dts-v1/;
 /plugin/;
 
+#include <dt-bindings/thermal/thermal.h>
+
 &{/} {
 	t402aa_cpufreq: t402aa-cpufreq {
 		compatible = "mediatek,mt-cpufreq";
@@ -10,9 +12,156 @@
 		vsram-proc11-supply = <&mt_pmic_vsram_proc11_ldo_reg>;
 		vsram-proc12-supply = <&mt_pmic_vsram_proc12_ldo_reg>;
 	};
+
+	t402aa_thermal: t402aa-thermal {
+		compatible = "mediatek,mt6768-thermal";
+		#thermal-sensor-cells = <1>;
+		clocks = <&infracfg_ao 10>, <&infracfg_ao 33>;
+		clock-names = "therm-main", "auxadc-main";
+	};
+
+	thermal-zones {
+		cpu_big_thermal: cpu-big-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <1000>;
+			thermal-sensors = <&t402aa_thermal 0>;
+
+			trips {
+				cpu_big_passive: cpu-big-passive {
+					temperature = <75000>;
+					hysteresis = <3000>;
+					type = "passive";
+				};
+
+				cpu_big_hot: cpu-big-hot {
+					temperature = <85000>;
+					hysteresis = <3000>;
+					type = "passive";
+				};
+
+				cpu_big_crit: cpu-big-crit {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&cpu_big_passive>;
+					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+
+				map1 {
+					trip = <&cpu_big_hot>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
+
+		cpu_little_thermal: cpu-little-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <1000>;
+			thermal-sensors = <&t402aa_thermal 1>;
+
+			trips {
+				cpu_little_passive: cpu-little-passive {
+					temperature = <78000>;
+					hysteresis = <3000>;
+					type = "passive";
+				};
+
+				cpu_little_crit: cpu-little-crit {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&cpu_little_passive>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
+
+		gpu_thermal: gpu-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <1000>;
+			thermal-sensors = <&t402aa_thermal 2>;
+
+			trips {
+				gpu_passive: gpu-passive {
+					temperature = <75000>;
+					hysteresis = <3000>;
+					type = "passive";
+				};
+
+				gpu_crit: gpu-crit {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&gpu_passive>;
+					cooling-device = <&mali THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
+
+		soc_thermal: soc-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <1000>;
+			thermal-sensors = <&t402aa_thermal 3>;
+
+			trips {
+				soc_passive: soc-passive {
+					temperature = <82000>;
+					hysteresis = <3000>;
+					type = "passive";
+				};
+
+				soc_crit: soc-crit {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&soc_passive>;
+					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+
+				map1 {
+					trip = <&soc_passive>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+
+				map2 {
+					trip = <&soc_passive>;
+					cooling-device = <&mali THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
+	};
+};
+
+&cpu0 {
+	#cooling-cells = <2>;
+};
+
+&cpu6 {
+	#cooling-cells = <2>;
 };
 
 &mali {
+	#cooling-cells = <2>;
 	sram-supply = <&mt_pmic_vsram_gpu_ldo_reg>;
 	clocks = <&mfg_cfg 0>,
 		 <&topckgen 84>,

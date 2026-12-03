@@ -102,7 +102,7 @@ index 5d47ced..75380a8 100644
  }
  
 diff --git a/src/util/u_gralloc/u_gralloc_fallback.c b/src/util/u_gralloc/u_gralloc_fallback.c
-index 44fb32d..4a69df2 100644
+index 44fb32d..91645b9 100644
 --- a/src/util/u_gralloc/u_gralloc_fallback.c
 +++ b/src/util/u_gralloc/u_gralloc_fallback.c
 @@ -97,6 +97,28 @@ fallback_gralloc_get_yuv_info(struct u_gralloc *gralloc,
@@ -134,7 +134,7 @@ index 44fb32d..4a69df2 100644
  static int
  fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
                                   struct u_gralloc_buffer_handle *hnd,
-@@ -109,6 +131,25 @@ fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
+@@ -109,6 +131,40 @@ fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
     if (hnd->handle->numFds == 0)
        return -EINVAL;
  
@@ -143,17 +143,32 @@ index 44fb32d..4a69df2 100644
 +         (const struct cros_gralloc_handle_compat *)hnd->handle;
 +      if (ch->magic == 0xABCDDCBAu && ch->num_planes >= 1 &&
 +          ch->num_planes <= 4) {
-+         out->drm_fourcc = ch->format;
-+         out->modifier = ch->format_modifier == DRM_FORMAT_MOD_INVALID
-+                            ? DRM_FORMAT_MOD_LINEAR
-+                            : ch->format_modifier;
-+         out->num_planes = ch->num_planes;
++         bool planes_ok = true;
 +         for (uint32_t i = 0; i < ch->num_planes; i++) {
-+            out->fds[i] = ch->fds[i];
-+            out->offsets[i] = ch->offsets[i];
-+            out->strides[i] = ch->strides[i];
++            if (ch->fds[i] < 0 || ch->strides[i] == 0) {
++               planes_ok = false;
++               break;
++            }
 +         }
-+         return 0;
++         if (planes_ok) {
++            uint32_t fourcc = ch->format;
++            /* minigbm uses custom fourcc '9997' (DRM_FORMAT_YVU420_ANDROID)
++             * for HAL_PIXEL_FORMAT_YV12 / MTK YV12; map to standard YVU420.
++             */
++            if (fourcc == fourcc_code('9', '9', '9', '7'))
++               fourcc = DRM_FORMAT_YVU420;
++            out->drm_fourcc = fourcc;
++            out->modifier = ch->format_modifier == DRM_FORMAT_MOD_INVALID
++                               ? DRM_FORMAT_MOD_LINEAR
++                               : ch->format_modifier;
++            out->num_planes = ch->num_planes;
++            for (uint32_t i = 0; i < ch->num_planes; i++) {
++               out->fds[i] = ch->fds[i];
++               out->offsets[i] = ch->offsets[i];
++               out->strides[i] = ch->strides[i];
++            }
++            return 0;
++         }
 +      }
 +   }
 +

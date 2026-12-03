@@ -243,7 +243,7 @@
  
  	spin_lock_irqsave(&pfdevfreq->lock, irqflags);
  
-@@ -114,6 +313,126 @@
+@@ -114,6 +313,134 @@
  	return devm_pm_opp_set_supported_hw(dev, &val, 1);
  }
  
@@ -253,6 +253,7 @@
 +	struct panfrost_devfreq *pfdevfreq = &pfdev->pfdevfreq;
 +	struct panfrost_mt6768_dvfs *dvfs;
 +	struct devfreq *devfreq;
++	struct thermal_cooling_device *cooling;
 +	unsigned long init_hz;
 +	size_t i;
 +	int ret;
@@ -362,6 +363,13 @@
 +	}
 +	pfdevfreq->devfreq = devfreq;
 +
++	cooling = of_devfreq_cooling_register(dev->of_node, devfreq);
++	if (IS_ERR(cooling))
++		dev_warn(dev, "mt6768 GPU devfreq cooling register failed: %ld\n",
++			 PTR_ERR(cooling));
++	else
++		pfdevfreq->cooling = cooling;
++
 +	dev_info(dev, "mt6768 GPU devfreq active (299..950 MHz, initial=%lu MHz)\n",
 +		 init_hz / 1000000UL);
 +	return 0;
@@ -370,7 +378,7 @@
  int panfrost_devfreq_init(struct panfrost_device *pfdev)
  {
  	int ret;
-@@ -125,6 +444,9 @@
+@@ -125,6 +452,9 @@
  	struct panfrost_devfreq *pfdevfreq = &pfdev->pfdevfreq;
  	unsigned long freq = ULONG_MAX;
  
