@@ -1,0 +1,23 @@
+# Ephemeral per-device development logs and performance artifacts (kept out of git tree)
+PROGRESS.md
+benchmarks/
+artifacts/
+backups/
+
+# Images, raw dumps, screenshots, logs, and lock files
+*.img
+*.bin
+*.png
+*.jpg
+*.jpeg
+*.tar
+*.tar.*
+*.zip
+*.log
+*.lock
+
+# Local Python / build artifacts
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

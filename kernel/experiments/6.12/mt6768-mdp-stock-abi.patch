@@ -1,5 +1,5 @@
---- /home/yamada/Repos/android_device_onn_100135925/workspace/kernel/t402aa-612/vendor/kernel/kernel_device_modules-6.12/drivers/misc/mediatek/mdp/mdp_def.h	2026-11-30 19:48:33.534336781 -0600
-+++ /home/yamada/Repos/android_device_onn_100135925/workspace/kernel/t402aa-612/probe-t402aa-camera-mdp-provider/mdp_def.h	2026-12-01 11:57:55.376263814 -0600
+--- a/drivers/misc/mediatek/mdp/mdp_def.h	2026-11-30 19:48:33.534336781 -0600
++++ b/drivers/misc/mediatek/mdp/mdp_def.h	2026-12-01 11:57:55.376263814 -0600
 @@ -12,7 +12,7 @@
  #include "cmdq_subsys_common.h"
  #include "mdp_event_common.h"

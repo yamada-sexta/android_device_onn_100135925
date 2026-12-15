@@ -1,188 +1,39 @@
-# Retained-vendor Wi-Fi tablet target
+# LineageOS Device Tree for onn. 10.1" Tablet (`100135925` / `t402aa`)
 
-`lineage_100135925-ap2a-userdebug` builds LOS 21 with the upstream Wi-Fi tablet
-configuration, explicit tablet characteristics, stock density160 and the
-required extra VNDK31 snapshot. The generic ARM64 framework layout is retained:
-product and system_ext are bundled inside system, with stock vendor retained.
-The same image layout can be installed physically; it does not require DSU.
-It builds no replacement kernel, boot, DTBO, recovery, vendor, super, or OTA.
-The generic board retains ARM64 plus 32-bit ARM userspace support.
+Standalone LineageOS device configuration, Android platform patches, and Linux `4.19.325` / `6.12.58` kernel & graphics bring-up patches for the **onn. 10.1" Wi-Fi Tablet (`100135925`, board `t402aa`, MediaTek MT8786 / MT6768)**.
 
-**Hardware bring-up is incomplete.** The selective checkout now produces a
-system image that passes offline AVB, filesystem, VINTF and examined vendor ABI
-checks. Two later device-specific images booted through DSU, with real camera,
-audio, sensor, hardware-codec and TEE data flow. The tablet-configured image has
-completed native boot and an ordinary reboot from physical system_a with stock
-boot/kernel/vendor retained. Mounted system backing is traced to physical super
-and DSU is inactive. The schema-guarded Downloads migration preserves stock data;
-its production-helper controls and live provider queries before/after reboot
-pass. Wi-Fi-only/tablet resources, window extensions/freeform/PiP/multiuser
-configuration are verified. Full native hardware and custom-recovery acceptance
-remain open. See [current results](../../../../PROGRESS.md).
+## Hardware Summary
 
-A temporary DSU-only init probe records stage markers under
-`/metadata/gsi/dsu/onn-stage-probe-20261117b/`. It does not run during a normal
-(non-DSU) boot. It adds no reboot/panic action or policy exception. See the
-[probe experiment](../../../../docs/experiments/2026-11-17-dsu-stage-probe.md)
-for the retrieval method and the limits of absent markers. A scoped temporary
-init source patch records before/handler-return markers during post-fs and
-late-fs only when that DSU directory exists. Remove both diagnostics once
-reliable guest logging is established.
+| Component | Details |
+| --- | --- |
+| SoC | MediaTek MT8786 / MT6768 (2× Cortex-A75 @ 2.0 GHz + 6× Cortex-A55 @ 1.8 GHz) |
+| GPU | ARM Mali-G52 MC2 (Bifrost r1) |
+| Display | 10.1" 1280×800 Jadard DSI command-mode panel (`jadard-jt-int`) |
+| Connectivity | MediaTek MT6631 (Wi-Fi / Bluetooth / GPS / FM) |
+| Power / Charger | MT6358 PMIC + UPM6910 charger |
+| Partitions | A/B (`_a` / `_b`), dynamic `super`, retained stock `vendor` (VNDK 31) |
 
-The inherited GSI merges product/system_ext into system and installs a skip-mount
-configuration. That differs from stock's split framework partitions and loses
-OEM framework services/policy unless explicitly accounted for. See
-[boundary audit](../../../../docs/framework-boundary.md) and
-[first experiment](../../../../docs/experiments/2026-11-15-los21-framework.md).
-Do not copy arbitrary stock framework JARs or alter vendor target level to hide
-compatibility failures. No permissive policy, replacement HAL, kernel patch,
-or stock binary is included here.
+## Repository Structure
 
-Use `scripts/sync-sources.sh` from the project root to reproduce the selective framework
-build checkout and link this subtree into `workspace/lineageos/device/onn/100135925`.
-Add explicitly named projects only when a concrete dependency requires them.
-The upstream manifest itself is fixed by `scripts/upstream-manifest-revision.txt`;
-project pins and sparse selections must be reviewed together before changing it.
-This avoids branch updates changing project identities during an incremental build.
-The selected sources have completed system image builds; add sources only for
-an actual new dependency.
+- **Device & product configuration (root, `android16/`, `android17/`, `init/`, `overlay/`, `sepolicy/`, `vintf_legacy/`, `release/`):**
+  - `lineage_100135925_a17.mk` — LineageOS 24 / Android 17 retained-vendor Wi-Fi tablet target (primary active target).
+  - `lineage_100135925_a16.mk` — LineageOS 23 / Android 16 target.
+  - `lineage_100135925.mk` — LineageOS 21 / Android 14 retained-vendor target.
+  - `lineage_recovery_100135925.mk` & `twrp_100135925.mk` — recovery configurations (`recovery/`, `lineage-recovery/`).
+  - Retained-vendor architecture merges `product` and `system_ext` into `system`, preserves stock `vendor`, and ships no proprietary binaries or permissive SELinux policies.
+- **Android platform patches (`patches/`):**
+  - Framework, `init`, `fs_mgr`, and `vold` userdata-preservation patches (`android17-preserve-userdata-*.patch`).
+  - Retained-vendor BPF/bpfloader compatibility (`android17-stock-bpf*.patch`) and VNDK 31 placement (`gsi-retained-vendor-vndk-placement.patch`).
+  - Brightness debounce (`*display-global-brightness-debounce.patch`), rear camera EIS guard (`android17-camera-disable-rear-eis.patch`), Downloads stock-schema migration (`downloads-stock-schema.patch`), recovery fastboot slot success (`recovery-fastboot-slot-success.patch`), and selective build scoping (`android17-scope-*.patch`).
+- **Kernel & graphics bring-up (`kernel/`):**
+  - **Linux `4.19.325`:** `kernel/patches/0001-t402aa-mt6768-4.19.325-board-fixes.patch` (retained-stock-compatible kernel baseline; see `kernel/README.md`).
+  - **Linux `6.12.58` native bring-up (`kernel/experiments/6.12/`):**
+    - Board device trees and overlays (`mt8786-onn-t402aa*.dts*`).
+    - Native `mediatek-drm` display, DSI command mode, OVL QoS/IRQ handoff, `disp-pwm` backlight, and Jadard panel driver (`panel-onn-t402aa-jadard-jt-int.c`).
+    - Open-source **Panfrost + PanVK** (`Mesa` + `minigbm` + `drm_hwcomposer`) patches, including Android `cros_gralloc_handle` YUV EGL import (`mesa-panvk-enable-v7.patch`) and ramdisk packaging helpers (`stage-mesa-android-cross.py`, `stage-android-graphics.py`, `package-android-graphics-ramdisk.py`).
+    - **CPU `cpufreq` + CCI DVFS** (`mt6768-cpufreq.c`, `mt6768-cpufreq-dvfs.patch`), **GPU Panfrost `devfreq`** (`mt6768-panfrost-devfreq.patch`), and **MT6768 AUXADC thermal controller + CPU/GPU passive/critical cooling** (`mt6768-thermal.c`).
+    - Audio, camera/ISP/MDP/AW3641 flashlight, VCodec/VCU, Wi-Fi/BT/GPS/SCP, Trustonic TEE, MT6358/UPM6910 battery & charger, and scoped SELinux `.cil` modules.
 
-The sync helper applies tracked Git non-cone patterns to unused VNDK snapshot
-versions. Their genuine root module definitions, ARM64 library-list text and
-licenses satisfy upstream APEX metadata; unrelated old shared libraries are
-excluded. VNDK31 keeps its real libraries. The same guarded selector keeps the
-Google API client's declared Python code and omits its unused discovery JSON.
-Standalone uninstalled test directories use recorded native sparse scopes;
-required runtime definitions remain unchanged. Run `uv run
-scripts/apply-source-selections.py --check-only` to check this source boundary. The sync
-helper also replays exact native cone paths for reused worktrees; run `uv run
-scripts/apply-native-source-selections.py --check-only` to verify those scopes.
-Changing a native scope refuses dirty sources; already matching scopes are left
-untouched, including separately verified source patches.
-The prebuilt miscellaneous-tools project uses a mixed selection: all tracked
-native source directories plus four exact original license files. This keeps
-required legal metadata without downloading unused macOS tools; the same
-`apply-source-selections.py --check-only` command verifies their original bytes.
+## Out-of-Tree Policy
 
-The hardware-interface selection also keeps 22 original root-only DRM files
-alongside the DRM runtime and API directories. This excludes six isolated,
-uninstalled DRM VTS subtrees whose data dependencies require proprietary test
-prebuilts. All other selected Blueprint files and DRM HAL sources are preserved;
-the same source-selection check verifies the exact original interface files.
-
-The framework mixed selection also omits eight jointly isolated legacy
-multidex test directories. Product/debug, external source and build-registry
-consumer audits cover their ten uninstalled modules; all 816 other selected
-framework Blueprint files remain byte-identical.
-
-Inherited AVF declarations also require two sets of Microdroid guest inputs.
-The sync helper fetches project metadata first and prepares exact-file Git
-checkouts before its local checkout step. Each guest project keeps its original
-Blueprint declaration, kernel and two modules; unrelated physical-kernel/debug
-images and modules remain unhydrated. These inputs do not change this device's
-stock boot/kernel selection. The source checker verifies their original bytes.
-
-Run `scripts/check-product-config.sh` from the project root for actual Android
-dumpvars without automatic source fetching. The sync helper generates a small
-workspace-only `device/onn/AndroidProducts.mk` adapter to discover this linked
-product. Keep global `ALLOW_BP_UNDER_SYMLINKS` unset: enabling it discovers the
-upstream `build/tools` directory twice and causes duplicate modules. When the
-image-build source closure is available, use the branch's release name:
-
-```sh
-cd workspace/lineageos
-unset ALLOW_BP_UNDER_SYMLINKS
-export KEEP_VNDK=true
-source build/envsetup.sh
-lunch lineage_100135925-ap2a-userdebug
-```
-
-The optional `--stock-spl-compat` argument on `scripts/check-product-config.sh`
-and `scripts/build-framework.sh` selects `onn_stock_spl` and keeps outputs in
-`out-stock-spl`, separate from the default `ap2a` / `out`. This profile retains
-the stock `2025-03-05` framework security patch value for Trustonic compatibility
-experiments. It does not establish safe userdata rollback or boot compatibility.
-For the equivalent direct workflow, export `OUT_DIR=out-stock-spl` before
-`source build/envsetup.sh`, then lunch `lineage_100135925-onn_stock_spl-userdebug`.
-Keep `KEEP_VNDK=true` exported before either lunch target.
-
-The target packages the genuine current platform VNDK APEX as well as the
-retained vendor31 snapshot. The selected release declares product VNDK35;
-omitting its APEX reproduces an early linker-config generator abort. Do not
-substitute vendor31 for that product declaration. Before a trial, run
-`scripts/check-vndk-packages.py` with the current property, software-image and
-APEX validation records, then regenerate the modeled bootstrap namespaces
-with the real host linkerconfig. The package gate requires every examined
-container to have matching independent validation and checks both declared
-VNDK versions against manifest identities. The exact build/make patch keeps
-the current APEX on system when vendor-image construction is explicitly false;
-its automatic on_vendor override would otherwise remove it from this image.
-Library-list/ABI checks and normal vendor-building configurations are retained.
-These checks do not prove runtime activation. See [the offline failure record](../../../docs/experiments/2026-11-17-dsu-mount-probe.md).
-
-The build wrapper defaults to four parallel jobs. Set `ONN_BUILD_JOBS` to a
-positive integer to change it. With the measured 12-CPU host and available RAM,
-the initial compilation uses `ONN_BUILD_JOBS=6 NINJA_HIGHMEM_NUM_JOBS=2
-scripts/build-framework.sh --stock-spl-compat` to limit memory-heavy jobs.
-
-Before building an image, apply the reviewed source patches:
-
-```sh
-uv run scripts/source_patches.py --apply
-uv run scripts/source_patches.py --check --require-applied
-```
-
-The guard changes only Android tune2fs main, before option parsing/device open.
-It recognizes the two retained physical userdata by-name spellings as the final
-device argument, matching the retained action, and permits them only with
-explicit `ro.gsid.image_running=0`; guest, absent, unreadable or invalid state
-refuses. Other paths delegate unchanged. It does not cover other argument
-layouts, physical aliases or executables. The device system_ext policy adds only
-fsck's read access to the guest-state property. Actual Android compilation,
-generated policy/labels and image executable provenance remain required.
-
-The second patch disables only the optional upstream `checkinput` refactoring
-aggregate. Its full dependency list and all production input declarations remain
-unchanged. This selective checkout does not provide `m checkinput`; individual
-test modules can still be built after selecting their sources. Strict missing
-dependency, required-module and neverallow checks remain enabled.
-
-The patch manifest fixes each source revision, patch bytes and complete original/
-patched file hashes. The helper refuses unrelated/staged/untracked source work;
-pinning accepts only the exact reviewed patches. Revert the owned patches with
-`uv run scripts/source_patches.py --revert` before source sync, then reapply
-after revision review. The image wrapper checks the applied state without
-changing sources. Native host controls tested real upstream main and libraries
-with a test-only property stub and an open trap: 14 no-open refusals, two trapped
-normal-state delegations and two successful synthetic ext4 updates. This does
-not establish Android property/policy or actual userdata behavior.
-
-The inherited compliance-GSI debug-policy setting emits a warning for this
-device-specific product name. Source review shows it installs an extra
-userdebug platform CIL copy and enables a guarded search path requiring
-`INIT_FORCE_DEBUGGABLE=true` plus unlocked state. It does not itself select
-permissive SELinux. Keep it unchanged for this initial userdebug GSI experiment;
-revisit the compliance-only option for a native/release target. Compiled policy
-and enforcing runtime behavior still require validation; see
-`artifacts/debug-policy-review-20261116/record.json` in the project root.
-
-The adapter covers current Make product/board files; this device tree currently
-has no Android.bp. Adding device-local Soong modules will need explicit source
-discovery integration, without enabling traversal of every upstream symlink.
-
-After a compatibility image exists, run the read-only AVB/capacity gate:
-
-```sh
-uv run scripts/check-system-image.py \
-    --image workspace/lineageos/out-stock-spl/target/product/100135925/system.img \
-    --output artifacts/candidate-system-audit
-```
-
-This uses the pinned upstream sparse/AVB parser and real hashtree verification.
-It checks expanded size against the original-layout limit while preserving
-other extents, system-only descriptors, flags, OS and SPL. It requires the
-expected signed GSI algorithm by default. The unsigned stock control passed
-only with explicit `--expected-algorithm NONE`; that exception is not a
-candidate signing configuration. The tool writes evidence and a symlink only.
-Signing-key trust, live allocation/snapshots, FEC, image filesystem content,
-VINTF/policy, userdata rollback and boot/hardware behavior need separate checks.
+Per-device development logs (`PROGRESS.md`), benchmark suites and results (`benchmarks/`), stock ROM backups (`backups/`), flashing images, and raw device captures (`artifacts/`) are intentionally excluded via `.gitignore` and maintained per-device outside of this repository. See [`AGENTS.md`](AGENTS.md) for agent workflow and safety rules.
