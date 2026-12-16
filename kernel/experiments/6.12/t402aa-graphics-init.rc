@@ -1,5 +1,5 @@
 on early-init
-    mount overlay t402aa-vendor-graphics /vendor ro nodev lowerdir=/mnt/t402aa-vendor-graphics:/vendor,userxattr
+    mount overlay t402aa-vendor-graphics /vendor ro nodev lowerdir=/vendor_dlkm:/mnt/t402aa-vendor-graphics:/vendor,userxattr
 
 import /system/etc/init/hw/init.rc
 import /system/etc/init

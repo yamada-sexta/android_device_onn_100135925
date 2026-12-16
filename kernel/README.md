@@ -44,3 +44,5 @@ Using the companion bring-up scripts repository (or applying `patches/` + `overl
 ## Linux 6.12 Bring-Up (`experiments/6.12/`)
 
 Experimental Linux `6.12.58` patches, board drivers (`mt6768-cpufreq.c`, `mt6768-thermal.c`, `mt6768-dvfsrc-opp-fix.patch`), DRM/minigbm/drmhwc fixes, ThinLTO config (`t402aa-6.12-thinlto.config`), and the Mali-G52 `r49p1` platform integration (`mali-r49p1-mt6768-t402aa/`) live under `kernel/experiments/6.12/`.
+
+To upgrade 64-bit userspace from stock Mali `r32p1` (Vulkan 1.1.177) to a matched MT6768 Mali `r49p1` `libGLES_mali.so` (OpenGL ES 3.2 + conformant Vulkan 1.3.278) without modifying factory `vendor_a`, `system_a`, or `vbmeta_a`, stage the 64-bit `r49p1` userspace EROFS image in the unused `vendor_boot_a` partition, mount it read-only onto `/vendor_dlkm` (`wait,slotselect,first_stage_mount,nofail`) ahead of `/mnt/t402aa-vendor-graphics:/vendor` in `t402aa-graphics-init.rc`, append `t402aa-mali-r49p1-vendor.prop` to the overlaid `/vendor/build.prop`, and build `t402aa-gpu-aux-shim.c` (which provides `GpuAuxBlitAHardwareBuffer`).

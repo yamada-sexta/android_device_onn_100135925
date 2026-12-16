@@ -74,3 +74,12 @@ EXPORT void *GpuAuxGetCurrentAuxBuffer(void *ctx)
 	(void)ctx;
 	return NULL;
 }
+
+/* Required by Mali r49p1 libGLES_mali.so (no-op fallback to direct path) */
+EXPORT int GpuAuxBlitAHardwareBuffer(void *ctx, void *src, void *dst)
+{
+	(void)ctx;
+	(void)src;
+	(void)dst;
+	return -1;
+}
