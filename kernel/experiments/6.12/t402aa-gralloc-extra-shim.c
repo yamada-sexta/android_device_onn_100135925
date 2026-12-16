@@ -137,6 +137,32 @@ static int32_t resolve_hal_format(const struct cros_gralloc_handle_compat *h)
 	return fmt;
 }
 
+static uint32_t default_yuv_colorspace_bits(const struct cros_gralloc_handle_compat *h)
+{
+	switch (h->format) {
+	case DRM_FORMAT_NV12:
+	case DRM_FORMAT_NV21:
+	case DRM_FORMAT_YVU420:
+	case DRM_FORMAT_YVU420_ANDROID:
+		/*
+		 * MediaTek Mali r49p1 overrides IMapper4 DATASPACE with
+		 * sf_info.status[31:29] whenever gralloc_extra_query(100) succeeds.
+		 * Returning 0 maps to UNKNOWN standard/range and disables the
+		 * hardware YUV->RGB CSC matrix. Supply stock MediaTek defaults:
+		 *   0x40000000 = BT601_FULL   (Camera / JFIF)
+		 *   0x60000000 = BT709_NARROW (HD video >= 720p)
+		 *   0x20000000 = BT601_NARROW (SD video / generic YUV)
+		 */
+		if (h->usage & 0x20000ULL) /* GRALLOC_USAGE_HW_CAMERA_WRITE */
+			return 0x40000000u;
+		if (h->height >= 720 || h->width >= 1280)
+			return 0x60000000u;
+		return 0x20000000u;
+	default:
+		return 0u;
+	}
+}
+
 static int32_t resolve_stride(const struct cros_gralloc_handle_compat *h)
 {
 	if (h->pixel_stride > 0)
@@ -244,13 +270,17 @@ int gralloc_extra_query(buffer_handle_t handle, int attr, void *out)
 		*(uint64_t *)out = (uint64_t)h->id;
 		return GRALLOC_EXTRA_OK;
 	case 100: { /* GRALLOC_EXTRA_GET_IOCTL_ION_SF_INFO */
+		uint32_t *sf = (uint32_t *)out;
 		pthread_mutex_lock(&g_meta_lock);
 		struct tracked_buf_meta *m = find_or_alloc_meta_locked(h->id, 0);
 		if (m)
-			memcpy(out, m->sf_info, sizeof(m->sf_info));
+			memcpy(sf, m->sf_info, sizeof(m->sf_info));
 		else
-			memset(out, 0, sizeof(m->sf_info));
+			memset(sf, 0, sizeof(m->sf_info));
 		pthread_mutex_unlock(&g_meta_lock);
+		/* sf[9] is sf_info.status at byte offset 0x24; bits [31:29] hold YUV CSC. */
+		if ((sf[9] & 0xE0000000u) == 0u)
+			sf[9] |= default_yuv_colorspace_bits(h);
 		return GRALLOC_EXTRA_OK;
 	}
 	case 102: { /* GRALLOC_EXTRA_GET_IOCTL_ION_DEBUG */
