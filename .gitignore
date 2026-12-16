@@ -3,6 +3,7 @@ PROGRESS.md
 benchmarks/
 artifacts/
 backups/
+.onn-stock-recovery/
 
 # Images, raw dumps, screenshots, logs, and lock files
 *.img

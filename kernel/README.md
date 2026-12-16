@@ -31,10 +31,16 @@ See [`upstream-kernel-revision.txt`](upstream-kernel-revision.txt):
 
 ## Build
 
+Using the companion bring-up scripts repository (or applying `patches/` + `overlay/` directly onto the pinned upstream checkout):
+
 ```bash
-# Apply patch + board overlay onto a clean checkout at workspace/kernel/mt6768 and build Image.gz
-scripts/build-kernel-4.19.325.sh --apply --configure
+# Apply patch + board overlay onto a clean checkout and build Image.gz
+<bringup-repo>/scripts/build-kernel-4.19.325.sh --apply --configure
 
 # Incremental rebuild + package AVB-signed boot-4.19.325.img
-scripts/build-kernel-4.19.325.sh --package
+<bringup-repo>/scripts/build-kernel-4.19.325.sh --package
 ```
+
+## Linux 6.12 Bring-Up (`experiments/6.12/`)
+
+Experimental Linux `6.12.58` patches, board drivers (`mt6768-cpufreq.c`, `mt6768-thermal.c`, `mt6768-dvfsrc-opp-fix.patch`), DRM/minigbm/drmhwc fixes, ThinLTO config (`t402aa-6.12-thinlto.config`), and the Mali-G52 `r49p1` platform integration (`mali-r49p1-mt6768-t402aa/`) live under `kernel/experiments/6.12/`.

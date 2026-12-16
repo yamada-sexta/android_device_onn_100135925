@@ -15,7 +15,6 @@
 #include <linux/math64.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
-#include <linux/nvmem-consumer.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
@@ -44,7 +43,7 @@
 #define VSRAM_MIN_UV		850000
 #define VSRAM_MAX_UV		1125000	/* exact MT6358 6250 uV step (matches 4.19 1120mV + 6.25mV) */
 #define VPROC_MIN_UV		600000
-#define VPROC_MAX_UV		1125000
+#define VPROC_MAX_UV		1025000	/* preserves VSRAM_MAX_UV - VPROC >= 100 mV */
 #define VSRAM_VPROC_DIFF_UV	100000
 #define VSRAM_VPROC_STEP_UV	237500	/* MAX_DIFF (262.5mV) - 25mV margin */
 
@@ -122,7 +121,7 @@ static const struct mt6768_opp_entry mt6768_l_opps[] = {
 
 struct mt6768_cluster {
 	const char *name;
-	struct mutex lock;
+	struct mt6768_cpufreq_drv *drv;
 	void __iomem *pll_con1;
 	void __iomem *ckdiv1_cfg;
 	void __iomem *cci_con1;
@@ -134,14 +133,18 @@ struct mt6768_cluster {
 	unsigned int num_opps;
 	struct cpufreq_frequency_table *freq_table;
 	unsigned int cur_idx;
+	bool state_valid;
+	bool is_big;
 	bool has_cci;
 };
 
 struct mt6768_cpufreq_drv {
 	struct device *dev;
+	struct mutex dvfs_lock; /* serializes Little, Big, CCIPLL, and shared VPROC12 */
 	void __iomem *apmixed_base;
 	void __iomem *mcucfg_base;
 	struct mt6768_cluster clusters[2]; /* 0 = Little (0..5), 1 = Big (6..7) */
+	unsigned int cci_idx;
 };
 
 static struct mt6768_cpufreq_drv *g_cpufreq;
@@ -241,6 +244,9 @@ static int mt6768_set_volt_pair(struct mt6768_cluster *cl, int target_vproc)
 	target_vsram = clamp(target_vproc + VSRAM_VPROC_DIFF_UV,
 			     VSRAM_MIN_UV, VSRAM_MAX_UV);
 
+	if (cur_vproc == target_vproc && cur_vsram == target_vsram)
+		return 0;
+
 	if (target_vproc >= cur_vproc) {
 		/* Ramp UP: always raise VSRAM first, keeping VSRAM - VPROC <= 237.5 mV. */
 		for (step = 0; step < 16; step++) {
@@ -271,10 +277,11 @@ static int mt6768_set_volt_pair(struct mt6768_cluster *cl, int target_vproc)
 				cur_vproc = next_vproc;
 			}
 
-			udelay(PMIC_SETTLE_US);
+			usleep_range(PMIC_SETTLE_US, PMIC_SETTLE_US + 20);
 			if (cur_vproc >= target_vproc && cur_vsram >= target_vsram)
-				break;
+				return 0;
 		}
+		return -ETIMEDOUT;
 	} else {
 		/* Ramp DOWN: always lower VPROC first, then VSRAM. */
 		for (step = 0; step < 16; step++) {
@@ -301,13 +308,12 @@ static int mt6768_set_volt_pair(struct mt6768_cluster *cl, int target_vproc)
 				cur_vsram = next_vsram;
 			}
 
-			udelay(PMIC_SETTLE_US);
+			usleep_range(PMIC_SETTLE_US, PMIC_SETTLE_US + 20);
 			if (cur_vproc <= target_vproc && cur_vsram <= target_vsram)
-				break;
+				return 0;
 		}
+		return -ETIMEDOUT;
 	}
-
-	return 0;
 }
 
 static struct mt6768_cluster *mt6768_cpu_to_cluster(unsigned int cpu)
@@ -323,6 +329,12 @@ static unsigned int mt6768_cpufreq_get(unsigned int cpu)
 
 	if (!cl)
 		return 0;
+	if (READ_ONCE(cl->state_valid)) {
+		unsigned int idx = READ_ONCE(cl->cur_idx);
+
+		if (idx < cl->num_opps)
+			return cl->opps[idx].freq_khz;
+	}
 	return mt6768_read_pll_khz(cl->pll_con1, cl->ckdiv1_cfg);
 }
 
@@ -330,47 +342,110 @@ static int mt6768_cpufreq_target_index(struct cpufreq_policy *policy,
 				       unsigned int index)
 {
 	struct mt6768_cluster *cl = policy->driver_data;
-	const struct mt6768_opp_entry *opp;
-	unsigned int cur_khz;
+	struct mt6768_cpufreq_drv *drv;
+	struct mt6768_cluster *ll;
+	const struct mt6768_opp_entry *opp, *cci_opp;
+	unsigned int new_ll_idx, new_l_idx, target_cci_idx;
+	int cur_vproc12, target_vproc12;
+	int cur_vproc11 = 0, target_vproc11 = 0;
+	bool need_cl_pll, need_cci_pll;
 	int ret = 0;
 
-	if (!cl || index >= cl->num_opps)
+	if (!cl || !cl->drv || index >= cl->num_opps)
 		return -EINVAL;
 
+	drv = cl->drv;
+	ll = &drv->clusters[0];
 	opp = &cl->opps[index];
 
-	mutex_lock(&cl->lock);
-	cur_khz = mt6768_read_pll_khz(cl->pll_con1, cl->ckdiv1_cfg);
+	mutex_lock(&drv->dvfs_lock);
 
-	if (opp->freq_khz >= cur_khz) {
-		ret = mt6768_set_volt_pair(cl, opp->volt_uv);
-		if (ret)
-			goto out;
-		mt6768_set_pll_rate(cl->pll_con1, cl->ckdiv1_cfg,
-				    opp->freq_khz, opp->pos_div);
-		if (cl->has_cci) {
-			const struct mt6768_opp_entry *cci = &cl->cci_opps[index];
+	new_ll_idx = cl->is_big ?
+		(ll->state_valid ? ll->cur_idx : ll->num_opps - 1) : index;
+	new_l_idx = cl->is_big ? index :
+		(drv->clusters[1].state_valid ? drv->clusters[1].cur_idx :
+						drv->clusters[1].num_opps - 1);
+	target_cci_idx = min_t(unsigned int, max(new_ll_idx, new_l_idx),
+			       ARRAY_SIZE(mt6768_cci_opps) - 1);
+	cci_opp = &ll->cci_opps[target_cci_idx];
 
-			mt6768_set_pll_rate(cl->cci_con1, cl->cci_ckdiv1,
-					    cci->freq_khz, cci->pos_div);
-		}
-	} else {
-		if (cl->has_cci) {
-			const struct mt6768_opp_entry *cci = &cl->cci_opps[index];
+	need_cl_pll = !cl->state_valid || cl->cur_idx != index;
+	need_cci_pll = ll->has_cci && target_cci_idx != drv->cci_idx;
+	if (!need_cl_pll && !need_cci_pll)
+		goto out;
 
-			mt6768_set_pll_rate(cl->cci_con1, cl->cci_ckdiv1,
-					    cci->freq_khz, cci->pos_div);
-		}
-		mt6768_set_pll_rate(cl->pll_con1, cl->ckdiv1_cfg,
-				    opp->freq_khz, opp->pos_div);
-		ret = mt6768_set_volt_pair(cl, opp->volt_uv);
+	/*
+	 * CCI shares VPROC12/VSRAM12 with the Little cluster, so VPROC12 must
+	 * always cover max(Little OPP voltage, CCI OPP voltage).
+	 */
+	target_vproc12 = max(ll->opps[new_ll_idx].volt_uv, cci_opp->volt_uv);
+	cur_vproc12 = regulator_get_voltage(ll->vproc);
+	if (cur_vproc12 < 0) {
+		ret = cur_vproc12;
+		goto out;
 	}
 
-	if (!ret)
-		cl->cur_idx = index;
+	if (cl->is_big) {
+		target_vproc11 = opp->volt_uv;
+		cur_vproc11 = regulator_get_voltage(cl->vproc);
+		if (cur_vproc11 < 0) {
+			ret = cur_vproc11;
+			goto out;
+		}
+	}
+
+	/* Phase 1: Raise any supply rails before increasing any PLL frequency. */
+	if (target_vproc12 > cur_vproc12) {
+		ret = mt6768_set_volt_pair(ll, target_vproc12);
+		if (ret) {
+			WRITE_ONCE(ll->state_valid, false);
+			goto out;
+		}
+	}
+	if (cl->is_big && target_vproc11 > cur_vproc11) {
+		ret = mt6768_set_volt_pair(cl, target_vproc11);
+		if (ret) {
+			WRITE_ONCE(cl->state_valid, false);
+			goto out;
+		}
+	}
+
+	/* Phase 2: Program target cluster PLL and coordinated CCIPLL. */
+	if (need_cl_pll)
+		mt6768_set_pll_rate(cl->pll_con1, cl->ckdiv1_cfg,
+				    opp->freq_khz, opp->pos_div);
+	if (need_cci_pll) {
+		mt6768_set_pll_rate(ll->cci_con1, ll->cci_ckdiv1,
+				    cci_opp->freq_khz, cci_opp->pos_div);
+		drv->cci_idx = target_cci_idx;
+	}
+	WRITE_ONCE(cl->cur_idx, index);
+	WRITE_ONCE(cl->state_valid, true);
+
+	/*
+	 * Phase 3: Lower supply rails only after PLLs are at final frequencies.
+	 * If a voltage drop fails, the PLL is already safely running at a higher
+	 * voltage, so warn and keep cur_idx/state_valid aligned with HW.
+	 */
+	if (cl->is_big && target_vproc11 < cur_vproc11) {
+		int vret = mt6768_set_volt_pair(cl, target_vproc11);
+
+		if (vret)
+			dev_warn_ratelimited(drv->dev,
+					     "%s: Phase 3 voltage drop failed: %d\n",
+					     cl->name, vret);
+	}
+	if (target_vproc12 < cur_vproc12) {
+		int vret = mt6768_set_volt_pair(ll, target_vproc12);
+
+		if (vret)
+			dev_warn_ratelimited(drv->dev,
+					     "little/cci: Phase 3 voltage drop failed: %d\n",
+					     vret);
+	}
 
 out:
-	mutex_unlock(&cl->lock);
+	mutex_unlock(&drv->dvfs_lock);
 	return ret;
 }
 
@@ -398,15 +473,19 @@ static int mt6768_cpufreq_init(struct cpufreq_policy *policy)
 		cpu_dev = get_cpu_device(cpu);
 		if (!cpu_dev)
 			continue;
-		for (i = 0; i < cl->num_opps; i++)
-			dev_pm_opp_add(cpu_dev,
-				       (unsigned long)cl->opps[i].freq_khz * 1000UL,
-				       cl->opps[i].volt_uv);
+		for (i = 0; i < cl->num_opps; i++) {
+			int err = dev_pm_opp_add(cpu_dev,
+						 (unsigned long)cl->opps[i].freq_khz * 1000UL,
+						 cl->opps[i].volt_uv);
+			if (err && err != -EEXIST)
+				dev_warn(cpu_dev, "mt6768-cpufreq: opp %u kHz add failed: %d\n",
+					 cl->opps[i].freq_khz, err);
+		}
 	}
 
 	policy->driver_data = cl;
 	policy->freq_table = cl->freq_table;
-	policy->cpuinfo.transition_latency = 1000000; /* 1 ms */
+	policy->cpuinfo.transition_latency = 250000; /* 250 us */
 	policy->dvfs_possible_from_any_cpu = true;
 
 	return 0;
@@ -432,8 +511,9 @@ static struct cpufreq_driver mt6768_cpufreq_driver = {
 	.attr		= cpufreq_generic_attr,
 };
 
-static int mt6768_setup_cluster(struct device *dev, struct mt6768_cluster *cl,
-				const char *name,
+static int mt6768_setup_cluster(struct device *dev, struct mt6768_cpufreq_drv *drv,
+				struct mt6768_cluster *cl,
+				const char *name, bool is_big,
 				void __iomem *pll_con1, void __iomem *ckdiv1,
 				void __iomem *cci_con1, void __iomem *cci_ckdiv1,
 				const char *vproc_name, const char *vsram_name,
@@ -444,7 +524,8 @@ static int mt6768_setup_cluster(struct device *dev, struct mt6768_cluster *cl,
 	unsigned int i;
 
 	cl->name = name;
-	mutex_init(&cl->lock);
+	cl->drv = drv;
+	cl->is_big = is_big;
 	cl->pll_con1 = pll_con1;
 	cl->ckdiv1_cfg = ckdiv1;
 	cl->cci_con1 = cci_con1;
@@ -453,6 +534,8 @@ static int mt6768_setup_cluster(struct device *dev, struct mt6768_cluster *cl,
 	cl->opps = opps;
 	cl->cci_opps = cci_opps;
 	cl->num_opps = num_opps;
+	cl->cur_idx = UINT_MAX;
+	cl->state_valid = false;
 
 	cl->vproc = devm_regulator_get(dev, vproc_name);
 	if (IS_ERR(cl->vproc))
@@ -496,10 +579,15 @@ static int mt6768_cpufreq_probe(struct platform_device *pdev)
 	struct mt6768_cpufreq_drv *drv;
 	int ret;
 
+	BUILD_BUG_ON(ARRAY_SIZE(mt6768_ll_opps) != ARRAY_SIZE(mt6768_cci_opps));
+	BUILD_BUG_ON(ARRAY_SIZE(mt6768_l_opps) != ARRAY_SIZE(mt6768_cci_opps));
+
 	drv = devm_kzalloc(dev, sizeof(*drv), GFP_KERNEL);
 	if (!drv)
 		return -ENOMEM;
 	drv->dev = dev;
+	mutex_init(&drv->dvfs_lock);
+	drv->cci_idx = UINT_MAX;
 
 	apmixed_np = of_find_compatible_node(NULL, NULL, "mediatek,apmixed");
 	if (!apmixed_np)
@@ -521,7 +609,7 @@ static int mt6768_cpufreq_probe(struct platform_device *pdev)
 		goto err_unmap_apmixed;
 	}
 
-	ret = mt6768_setup_cluster(dev, &drv->clusters[0], "little",
+	ret = mt6768_setup_cluster(dev, drv, &drv->clusters[0], "little", false,
 				   drv->apmixed_base + ARMPLL_LL_CON1_OFS,
 				   drv->mcucfg_base + CKDIV1_LL_CFG_OFS,
 				   drv->apmixed_base + CCIPLL_CON1_OFS,
@@ -532,7 +620,7 @@ static int mt6768_cpufreq_probe(struct platform_device *pdev)
 	if (ret)
 		goto err_unmap_mcucfg;
 
-	ret = mt6768_setup_cluster(dev, &drv->clusters[1], "big",
+	ret = mt6768_setup_cluster(dev, drv, &drv->clusters[1], "big", true,
 				   drv->apmixed_base + ARMPLL_L_CON1_OFS,
 				   drv->mcucfg_base + CKDIV1_L_CFG_OFS,
 				   NULL, NULL,
@@ -541,6 +629,12 @@ static int mt6768_cpufreq_probe(struct platform_device *pdev)
 				   ARRAY_SIZE(mt6768_l_opps));
 	if (ret)
 		goto err_unmap_mcucfg;
+
+	if (g_cpufreq) {
+		dev_info(dev, "mt6768-cpufreq already registered, skipping duplicate node\n");
+		ret = -EBUSY;
+		goto err_unmap_mcucfg;
+	}
 
 	g_cpufreq = drv;
 	platform_set_drvdata(pdev, drv);
@@ -552,7 +646,7 @@ static int mt6768_cpufreq_probe(struct platform_device *pdev)
 		goto err_unmap_mcucfg;
 	}
 
-	dev_info(dev, "MT6768 CPUfreq DVFS active (LL 500..1800 MHz, L 850..2000 MHz, CCI 500..1277 MHz)\n");
+	dev_info(dev, "MT6768 CPUfreq DVFS active (LL 500..1800 MHz, L 850..2000 MHz, coordinated CCI 500..1277 MHz)\n");
 	return 0;
 
 err_unmap_mcucfg:

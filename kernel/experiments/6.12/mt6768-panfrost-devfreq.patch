@@ -9,8 +9,8 @@
  	unsigned long current_frequency;
  	unsigned long fast_rate;
 --- a/drivers/gpu/drm/panfrost/panfrost_devfreq.c	2026-12-01 16:02:39.733507200 -0600
-+++ b/drivers/gpu/drm/panfrost/panfrost_devfreq.c	2026-12-02 12:38:49.656465286 -0600
-@@ -2,15 +2,206 @@
++++ b/drivers/gpu/drm/panfrost/panfrost_devfreq.c	2026-12-15 15:20:00.000000000 -0600
+@@ -2,15 +2,284 @@
  /* Copyright 2019 Collabora ltd. */
  
  #include <linux/clk.h>
@@ -20,6 +20,7 @@
 +#include <linux/mutex.h>
  #include <linux/nvmem-consumer.h>
 +#include <linux/of.h>
++#include <linux/of_platform.h>
  #include <linux/platform_device.h>
  #include <linux/pm_opp.h>
 +#include <linux/regulator/consumer.h>
@@ -35,6 +36,15 @@
 +#define MT6768_GPU_VOLT_STEP_UV		237500
 +#define MT6768_GPU_PMIC_SETTLE_US	35
 +#define MT6768_GPU_INTER_VGPU_UV	650000	/* safe for syspll_d3 (364 MHz) parking */
++#define MTK_DVFSRC_CMD_DRAM_REQUEST	3
++
++#if IS_ENABLED(CONFIG_MTK_DVFSRC)
++extern void mtk_dvfsrc_send_request(const struct device *dev, u32 cmd, u64 data);
++#else
++static inline void mtk_dvfsrc_send_request(const struct device *dev, u32 cmd, u64 data)
++{
++}
++#endif
 +
 +struct panfrost_mt6768_opp {
 +	unsigned long freq_hz;
@@ -66,7 +76,9 @@
 +	struct clk *mfgpll_ck;
 +	struct clk *syspll_d3;
 +	struct clk *mfgpll;
++	struct device *dvfsrc_dev;
 +	unsigned long cur_freq;
++	int cur_dram_opp;
 +};
 +
 +static const struct panfrost_mt6768_opp *panfrost_mt6768_find_opp(unsigned long freq_hz)
@@ -78,6 +90,57 @@
 +			return &panfrost_mt6768_opps[i];
 +	}
 +	return &panfrost_mt6768_opps[ARRAY_SIZE(panfrost_mt6768_opps) - 1];
++}
++
++static int panfrost_mt6768_freq_to_dram_opp(unsigned long freq_hz)
++{
++	if (freq_hz >= 743000000UL)
++		return 2; /* LP4X max (3200/3600 MT/s) */
++	if (freq_hz >= 400000000UL)
++		return 1; /* LP4X mid (2400 MT/s) */
++	return 0;
++}
++
++static struct device *panfrost_mt6768_get_dvfsrc(struct panfrost_mt6768_dvfs *dvfs)
++{
++	struct device_node *np;
++	struct platform_device *pdev;
++
++	if (dvfs->dvfsrc_dev)
++		return dvfs->dvfsrc_dev;
++
++	np = of_find_compatible_node(NULL, NULL, "mediatek,mt6768-dvfsrc");
++	if (!np)
++		return NULL;
++
++	pdev = of_find_device_by_node(np);
++	of_node_put(np);
++	if (!pdev)
++		return NULL;
++
++	if (!platform_get_drvdata(pdev)) {
++		put_device(&pdev->dev);
++		return NULL;
++	}
++
++	dvfs->dvfsrc_dev = &pdev->dev;
++	return dvfs->dvfsrc_dev;
++}
++
++static void panfrost_mt6768_vote_dram_locked(struct panfrost_mt6768_dvfs *dvfs,
++					     int dram_opp)
++{
++	struct device *dvfsrc_dev;
++
++	if (dvfs->cur_dram_opp == dram_opp)
++		return;
++
++	dvfsrc_dev = panfrost_mt6768_get_dvfsrc(dvfs);
++	if (!dvfsrc_dev)
++		return;
++
++	mtk_dvfsrc_send_request(dvfsrc_dev, MTK_DVFSRC_CMD_DRAM_REQUEST, dram_opp);
++	dvfs->cur_dram_opp = dram_opp;
 +}
 +
 +static int panfrost_mt6768_set_volt_pair(struct panfrost_mt6768_dvfs *dvfs,
@@ -167,6 +230,12 @@
 +	int ret = 0;
 +
 +	mutex_lock(&dvfs->lock);
++	if (dvfs->cur_freq == opp->freq_hz) {
++		panfrost_mt6768_vote_dram_locked(dvfs,
++			panfrost_mt6768_freq_to_dram_opp(opp->freq_hz));
++		goto out;
++	}
++
 +	cur_vgpu = regulator_get_voltage(dvfs->vgpu);
 +	if (cur_vgpu < 0) {
 +		ret = cur_vgpu;
@@ -198,6 +267,8 @@
 +	}
 +
 +	dvfs->cur_freq = opp->freq_hz;
++	panfrost_mt6768_vote_dram_locked(dvfs,
++		panfrost_mt6768_freq_to_dram_opp(opp->freq_hz));
 +out:
 +	mutex_unlock(&dvfs->lock);
 +	return ret;
@@ -207,6 +278,13 @@
 +{
 +	struct panfrost_mt6768_dvfs *dvfs = data;
 +
++	if (dvfs->dvfsrc_dev) {
++		if (dvfs->cur_dram_opp > 0)
++			mtk_dvfsrc_send_request(dvfs->dvfsrc_dev,
++						MTK_DVFSRC_CMD_DRAM_REQUEST, 0);
++		put_device(dvfs->dvfsrc_dev);
++		dvfs->dvfsrc_dev = NULL;
++	}
 +	clk_disable_unprepare(dvfs->mfg_sel);
 +	clk_disable_unprepare(dvfs->syspll_d3);
 +	clk_disable_unprepare(dvfs->mfgpll);
@@ -217,7 +295,7 @@
  static void panfrost_devfreq_update_utilization(struct panfrost_devfreq *pfdevfreq)
  {
  	ktime_t now, last;
-@@ -38,7 +229,10 @@
+@@ -38,7 +291,10 @@
  		return PTR_ERR(opp);
  	dev_pm_opp_put(opp);
  
@@ -229,21 +307,21 @@
  	if (!err)
  		pfdev->pfdevfreq.current_frequency = *freq;
  
-@@ -59,7 +253,12 @@
+@@ -59,7 +315,12 @@
  	struct panfrost_devfreq *pfdevfreq = &pfdev->pfdevfreq;
  	unsigned long irqflags;
  
 -	status->current_frequency = clk_get_rate(pfdev->clock);
 +	if (pfdevfreq->mt6768_dvfs) {
 +		struct panfrost_mt6768_dvfs *dvfs = pfdevfreq->mt6768_dvfs;
-+		status->current_frequency = clk_get_rate(dvfs->mfgpll);
++		status->current_frequency = dvfs->cur_freq ?: clk_get_rate(dvfs->mfgpll);
 +	} else {
 +		status->current_frequency = clk_get_rate(pfdev->clock);
 +	}
  
  	spin_lock_irqsave(&pfdevfreq->lock, irqflags);
  
-@@ -114,6 +313,134 @@
+@@ -114,6 +375,136 @@
  	return devm_pm_opp_set_supported_hw(dev, &val, 1);
  }
  
@@ -263,6 +341,7 @@
 +		return -ENOMEM;
 +
 +	mutex_init(&dvfs->lock);
++	dvfs->cur_dram_opp = -1;
 +	dvfs->vgpu = devm_regulator_get_optional(dev, "mali");
 +	if (IS_ERR(dvfs->vgpu))
 +		return PTR_ERR(dvfs->vgpu);
@@ -349,10 +428,11 @@
 +	}
 +
 +	panfrost_devfreq_profile.initial_freq = init_hz;
++	panfrost_devfreq_profile.polling_ms = 20;
 +	pfdevfreq->current_frequency = init_hz;
 +	pfdevfreq->fast_rate = panfrost_mt6768_opps[ARRAY_SIZE(panfrost_mt6768_opps) - 1].freq_hz;
-+	pfdevfreq->gov_data.upthreshold = 45;
-+	pfdevfreq->gov_data.downdifferential = 5;
++	pfdevfreq->gov_data.upthreshold = 25;
++	pfdevfreq->gov_data.downdifferential = 10;
 +
 +	devfreq = devm_devfreq_add_device(dev, &panfrost_devfreq_profile,
 +					  DEVFREQ_GOV_SIMPLE_ONDEMAND,
@@ -370,7 +450,7 @@
 +	else
 +		pfdevfreq->cooling = cooling;
 +
-+	dev_info(dev, "mt6768 GPU devfreq active (299..950 MHz, initial=%lu MHz)\n",
++	dev_info(dev, "mt6768 GPU devfreq active (299..950 MHz, initial=%lu MHz, poll=20ms, up=25/10)\n",
 +		 init_hz / 1000000UL);
 +	return 0;
 +}
@@ -378,7 +458,7 @@
  int panfrost_devfreq_init(struct panfrost_device *pfdev)
  {
  	int ret;
-@@ -125,6 +452,9 @@
+@@ -125,6 +517,9 @@
  	struct panfrost_devfreq *pfdevfreq = &pfdev->pfdevfreq;
  	unsigned long freq = ULONG_MAX;
  
@@ -388,3 +468,44 @@
  	if (pfdev->comp->num_supplies > 1) {
  		/*
  		 * GPUs with more than 1 supply require platform-specific handling:
+@@ -238,6 +633,14 @@
+ 	if (!pfdevfreq->devfreq)
+ 		return;
+ 
++	if (pfdevfreq->mt6768_dvfs) {
++		struct panfrost_mt6768_dvfs *dvfs = pfdevfreq->mt6768_dvfs;
++
++		mutex_lock(&dvfs->lock);
++		panfrost_mt6768_vote_dram_locked(dvfs,
++			panfrost_mt6768_freq_to_dram_opp(dvfs->cur_freq));
++		mutex_unlock(&dvfs->lock);
++	}
+ 	panfrost_devfreq_reset(pfdevfreq);
+ 
+ 	devfreq_resume_device(pfdevfreq->devfreq);
+@@ -251,6 +654,13 @@
+ 		return;
+ 
+ 	devfreq_suspend_device(pfdevfreq->devfreq);
++	if (pfdevfreq->mt6768_dvfs) {
++		struct panfrost_mt6768_dvfs *dvfs = pfdevfreq->mt6768_dvfs;
++
++		mutex_lock(&dvfs->lock);
++		panfrost_mt6768_vote_dram_locked(dvfs, 0);
++		mutex_unlock(&dvfs->lock);
++	}
+ }
+ 
+ void panfrost_devfreq_record_busy(struct panfrost_devfreq *pfdevfreq)
+--- a/drivers/gpu/drm/panfrost/panfrost_drv.c
++++ b/drivers/gpu/drm/panfrost/panfrost_drv.c
+@@ -645,7 +645,8 @@
+ 	pm_runtime_set_active(pfdev->dev);
+ 	pm_runtime_mark_last_busy(pfdev->dev);
+ 	pm_runtime_enable(pfdev->dev);
+-	pm_runtime_set_autosuspend_delay(pfdev->dev, 50); /* ~3 frames */
++	pm_runtime_set_autosuspend_delay(pfdev->dev,
++		of_device_is_compatible(pfdev->dev->of_node, "mediatek,mt6768-mali") ? 150 : 50);
+ 	pm_runtime_use_autosuspend(pfdev->dev);
+ 
+ 	/*

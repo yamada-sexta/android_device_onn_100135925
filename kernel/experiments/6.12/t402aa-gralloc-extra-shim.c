@@ -9,9 +9,6 @@
 #include <stddef.h>
 #include <string.h>
 #include <pthread.h>
-#include <android/log.h>
-
-#define LOG_TAG "t402aa_gralloc_extra"
 
 /* Matches system/core/libcutils/include/cutils/native_handle.h */
 typedef struct native_handle {
@@ -97,11 +94,26 @@ static struct tracked_buf_meta *find_or_alloc_meta_locked(uint32_t id, int creat
 
 static const struct cros_gralloc_handle_compat *as_cros(buffer_handle_t handle)
 {
+	const size_t expected_words =
+		(sizeof(struct cros_gralloc_handle_compat) - sizeof(native_handle_t)) / sizeof(int);
+
 	if (!handle || handle->version != (int)sizeof(native_handle_t))
 		return NULL;
+	if (handle->numFds < 0 || handle->numFds > DRV_MAX_FDS || handle->numInts < 0)
+		return NULL;
+	/*
+	 * Codec2 C2HandleGralloc embeds cros_gralloc_handle at offset 0 and appends
+	 * trailing ExtraData ints, so total payload words may be >= expected_words.
+	 */
+	if ((size_t)handle->numFds + (size_t)handle->numInts < expected_words)
+		return NULL;
+
 	const struct cros_gralloc_handle_compat *h =
 		(const struct cros_gralloc_handle_compat *)handle;
 	if (h->magic != CROS_GRALLOC_MAGIC)
+		return NULL;
+	if (h->num_planes == 0 || h->num_planes > DRV_MAX_PLANES ||
+	    (uint32_t)handle->numFds < h->num_planes)
 		return NULL;
 	return h;
 }
@@ -216,7 +228,7 @@ int gralloc_extra_query(buffer_handle_t handle, int attr, void *out)
 		*(int32_t *)out = h->num_planes >= 2 ? (int32_t)h->strides[1] : 0;
 		return GRALLOC_EXTRA_OK;
 	case 19: /* GRALLOC_EXTRA_GET_VERTICAL_2ND_STRIDE */
-		*(int32_t *)out = h->num_planes >= 2 ? (int32_t)(h->height / 2) : 0;
+		*(int32_t *)out = h->num_planes >= 2 ? (resolve_vstride(h) / 2) : 0;
 		return GRALLOC_EXTRA_OK;
 	case 20: /* GRALLOC_EXTRA_GET_ORIENTATION / HEIGHT_2 */
 		*(int32_t *)out = 0;

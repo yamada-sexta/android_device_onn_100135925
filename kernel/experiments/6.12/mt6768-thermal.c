@@ -16,6 +16,7 @@
 #include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/io.h>
+#include <linux/jiffies.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -149,6 +150,9 @@ struct mt6768_thermal {
 	s32 gain;
 	s32 x_roomt[TS_MCU_NUM];
 	int last_temp_mc[TS_MCU_NUM];
+	unsigned int err_count[TS_MCU_NUM];
+	unsigned long ready_jiffies;
+	bool hw_active;
 
 	struct mt6768_thermal_zone zones[MT6768_TZ_NUM];
 };
@@ -326,12 +330,10 @@ static void mt6768_thermal_hw_init(struct mt6768_thermal *mt)
 	u32 val;
 	int i, j, cnt;
 
-	/* 1. Reset thermal controller via INFRACFG_AO bit 0 */
-	val = readl(mt->infra_base + INFRA_GLOBALCON_RST0_SET);
-	writel(val | 0x1u, mt->infra_base + INFRA_GLOBALCON_RST0_SET);
+	/* 1. Reset thermal controller via INFRACFG_AO bit 0 (write-1-to-set/clear) */
+	writel(0x1u, mt->infra_base + INFRA_GLOBALCON_RST0_SET);
 	udelay(10);
-	val = readl(mt->infra_base + INFRA_GLOBALCON_RST0_CLR);
-	writel(val | 0x1u, mt->infra_base + INFRA_GLOBALCON_RST0_CLR);
+	writel(0x1u, mt->infra_base + INFRA_GLOBALCON_RST0_CLR);
 	udelay(10);
 
 	/* 2. Turn ON thermal sensor buffer: TS_CON0[29:28] = 2'b00 */
@@ -416,6 +418,9 @@ static void mt6768_thermal_hw_init(struct mt6768_thermal *mt)
 		val = readl(mt->therm_base + off + TEMPMSRCTL1);
 		writel(val & ~0x10eu, mt->therm_base + off + TEMPMSRCTL1);
 	}
+
+	memset(mt->err_count, 0, sizeof(mt->err_count));
+	mt->ready_jiffies = jiffies + msecs_to_jiffies(25);
 }
 
 static void mt6768_thermal_hw_stop(struct mt6768_thermal *mt)
@@ -430,21 +435,50 @@ static void mt6768_thermal_hw_stop(struct mt6768_thermal *mt)
 	writel(val | TS_CON0_TURN_OFF, mt->apmixed_base + APMIXED_TS_CON0);
 }
 
-static int mt6768_read_sensor_mc(struct mt6768_thermal *mt, int tc_idx, int order)
+#define MT6768_THERMAL_MAX_STALE	5
+
+static bool mt6768_tz_uses_ts(enum mt6768_tz_id tz_id, u8 ts)
+{
+	switch (tz_id) {
+	case MT6768_TZ_CPU_BIG:
+		return ts == TS_MCU7 || ts == TS_MCU8;
+	case MT6768_TZ_CPU_LITTLE:
+		return ts >= TS_MCU4 && ts <= TS_MCU6;
+	case MT6768_TZ_GPU:
+		return ts == TS_MCU2;
+	case MT6768_TZ_SOC_MAX:
+	default:
+		return ts >= TS_MCU2 && ts <= TS_MCU8;
+	}
+}
+
+static int mt6768_read_sensor_mc(struct mt6768_thermal *mt, int tc_idx, int order,
+				 bool count_stale, bool *stale)
 {
 	u32 off = mt6768_tcs[tc_idx].offset;
 	u8 ts = mt6768_tcs[tc_idx].ts[order];
 	u32 raw = readl(mt->therm_base + off + TEMPMSR0 + (order * 4)) & 0x0fffu;
 	int mc;
 
-	/* Ignore sentinel init value or invalid rails before first conversion */
-	if (raw == 0 || raw == THERMAL_INIT_VALUE || raw >= 0xfff)
+	/* Ignore transient sentinel values during post-init conversion grace window */
+	if (raw == 0 || raw == THERMAL_INIT_VALUE || raw >= 0xfff) {
+		if (count_stale && time_after_eq(jiffies, mt->ready_jiffies)) {
+			if (++mt->err_count[ts] >= MT6768_THERMAL_MAX_STALE)
+				*stale = true;
+		}
 		return mt->last_temp_mc[ts];
+	}
 
 	mc = mt6768_raw_to_mc(mt, raw, ts);
-	if (mc < -20000 || mc > 140000)
+	if (mc < -20000 || mc > 140000) {
+		if (count_stale && time_after_eq(jiffies, mt->ready_jiffies)) {
+			if (++mt->err_count[ts] >= MT6768_THERMAL_MAX_STALE)
+				*stale = true;
+		}
 		return mt->last_temp_mc[ts];
+	}
 
+	mt->err_count[ts] = 0;
 	mt->last_temp_mc[ts] = mc;
 	return mc;
 }
@@ -454,17 +488,32 @@ static int mt6768_thermal_get_temp(struct thermal_zone_device *tzd, int *temp)
 	struct mt6768_thermal_zone *tz = thermal_zone_device_priv(tzd);
 	struct mt6768_thermal *mt = tz->mt;
 	int t[TS_MCU_NUM];
+	bool stale = false;
 	int i, j, res;
 
 	mutex_lock(&mt->lock);
+	if (!mt->hw_active) {
+		mutex_unlock(&mt->lock);
+		return -EAGAIN;
+	}
 	for (i = 0; i < ARRAY_SIZE(mt6768_tcs); i++) {
 		for (j = 0; j < mt6768_tcs[i].ts_count; j++) {
 			u8 ts = mt6768_tcs[i].ts[j];
+			bool relevant = mt6768_tz_uses_ts(tz->id, ts);
 
-			t[ts] = mt6768_read_sensor_mc(mt, i, j);
+			if (!relevant)
+				continue;
+			t[ts] = mt6768_read_sensor_mc(mt, i, j, true, &stale);
 		}
 	}
+	if (stale) {
+		dev_warn_ratelimited(mt->dev, "mt6768 thermal sensor stuck; reinitializing controller\n");
+		mt6768_thermal_hw_init(mt);
+	}
 	mutex_unlock(&mt->lock);
+
+	if (stale)
+		return -EIO;
 
 	switch (tz->id) {
 	case MT6768_TZ_CPU_BIG:
@@ -491,6 +540,11 @@ static int mt6768_thermal_get_temp(struct thermal_zone_device *tzd, int *temp)
 static const struct thermal_zone_device_ops mt6768_thermal_ops = {
 	.get_temp = mt6768_thermal_get_temp,
 };
+
+static void mt6768_clk_disable_action(void *data)
+{
+	clk_disable_unprepare(data);
+}
 
 static int mt6768_thermal_probe(struct platform_device *pdev)
 {
@@ -526,14 +580,19 @@ static int mt6768_thermal_probe(struct platform_device *pdev)
 	ret = clk_prepare_enable(mt->clk_auxadc);
 	if (ret)
 		return ret;
-	ret = clk_prepare_enable(mt->clk_therm);
-	if (ret) {
-		clk_disable_unprepare(mt->clk_auxadc);
+	ret = devm_add_action_or_reset(dev, mt6768_clk_disable_action, mt->clk_auxadc);
+	if (ret)
 		return ret;
-	}
+	ret = clk_prepare_enable(mt->clk_therm);
+	if (ret)
+		return ret;
+	ret = devm_add_action_or_reset(dev, mt6768_clk_disable_action, mt->clk_therm);
+	if (ret)
+		return ret;
 
 	mt6768_thermal_load_calibration(mt);
 	mt6768_thermal_hw_init(mt);
+	mt->hw_active = true;
 
 	/* Allow one full TC polling cycle (~5 ms) so initial readings are real */
 	msleep(15);
@@ -570,6 +629,7 @@ static int __maybe_unused mt6768_thermal_suspend(struct device *dev)
 	struct mt6768_thermal *mt = dev_get_drvdata(dev);
 
 	mutex_lock(&mt->lock);
+	mt->hw_active = false;
 	mt6768_thermal_hw_stop(mt);
 	clk_disable_unprepare(mt->clk_therm);
 	clk_disable_unprepare(mt->clk_auxadc);
@@ -595,6 +655,7 @@ static int __maybe_unused mt6768_thermal_resume(struct device *dev)
 		return ret;
 	}
 	mt6768_thermal_hw_init(mt);
+	mt->hw_active = true;
 	mutex_unlock(&mt->lock);
 	return 0;
 }

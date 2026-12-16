@@ -1,0 +1,403 @@
+--- a/backend/gpu/Kbuild
++++ b/backend/gpu/Kbuild
+@@ -52,5 +52,4 @@
+ # NO_MALI Dummy model interface
+ mali_kbase-$(CONFIG_MALI_NO_MALI) += backend/gpu/mali_kbase_model_dummy.o
+ 
+-#GPU PMU
+-+ccflags-y += -I$(src)/platform/mtk_platform_common/
++
+--- a/backend/gpu/mali_kbase_devfreq.c
++++ b/backend/gpu/mali_kbase_devfreq.c
+@@ -119,11 +119,40 @@
+ 	}
+ }
+ 
++#ifdef CONFIG_MALI_PLATFORM_MT6768_T402AA
++#include <mali_kbase_config_platform.h>
++#endif
++
+ static int kbase_devfreq_target(struct device *dev, unsigned long *target_freq, u32 flags)
+ {
+ 	struct kbase_device *kbdev = dev_get_drvdata(dev);
+ 	struct dev_pm_opp *opp;
+ 	unsigned long nominal_freq;
++#ifdef CONFIG_MALI_PLATFORM_MT6768_T402AA
++	int err;
++
++	nominal_freq = *target_freq;
++	opp = devfreq_recommended_opp(dev, &nominal_freq, flags);
++	if (IS_ERR_OR_NULL(opp)) {
++		dev_err(dev, "Failed to get opp (%d)\n", PTR_ERR_OR_ZERO(opp));
++		return IS_ERR(opp) ? PTR_ERR(opp) : -ENODEV;
++	}
++	dev_pm_opp_put(opp);
++
++	err = mt6768_t402aa_dvfs_set_rate(kbdev, nominal_freq);
++	if (err) {
++		dev_err(dev, "mt6768 DVFS failed for %lu Hz (%d)\n", nominal_freq, err);
++		return err;
++	}
++
++	nominal_freq = mt6768_t402aa_dvfs_get_rate(kbdev);
++	*target_freq = nominal_freq;
++	kbdev->current_freqs[0] = nominal_freq;
++	kbdev->current_nominal_freq = nominal_freq;
++	kbdev->current_core_mask = kbdev->gpu_props.shader_present;
++	KBASE_TLSTREAM_AUX_DEVFREQ_TARGET(kbdev, (u64)nominal_freq);
++	return 0;
++#else
+ 	unsigned long freqs[BASE_MAX_NR_CLOCKS_REGULATORS] = { 0 };
+ #if IS_ENABLED(CONFIG_REGULATOR)
+ 	unsigned long original_freqs[BASE_MAX_NR_CLOCKS_REGULATORS] = { 0 };
+@@ -230,6 +259,7 @@
+ 	KBASE_TLSTREAM_AUX_DEVFREQ_TARGET(kbdev, (u64)nominal_freq);
+ 
+ 	return 0;
++#endif /* CONFIG_MALI_PLATFORM_MT6768_T402AA */
+ }
+ 
+ void kbase_devfreq_force_freq(struct kbase_device *kbdev, unsigned long freq)
+@@ -623,7 +653,10 @@
+ 	struct devfreq_dev_profile *dp;
+ 	int err;
+ 	bool free_devfreq_freq_table = true;
+-#if !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_GOVERNOR)
++#ifdef CONFIG_MALI_PLATFORM_MT6768_T402AA
++	kbdev->current_freqs[0] = mt6768_t402aa_dvfs_get_rate(kbdev);
++	kbdev->current_nominal_freq = kbdev->current_freqs[0];
++#elif !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_GOVERNOR)
+ 	unsigned int i;
+ 
+ 	if (kbdev->nr_clocks == 0) {
+@@ -641,7 +674,11 @@
+ 	dp = &kbdev->devfreq_profile;
+ 
+ 	dp->initial_freq = kbdev->current_freqs[0];
++#ifdef CONFIG_MALI_PLATFORM_MT6768_T402AA
++	dp->polling_ms = 20;
++#else
+ 	dp->polling_ms = 100;
++#endif
+ 	dp->target = kbase_devfreq_target;
+ 	dp->get_dev_status = kbase_devfreq_status;
+ 	dp->get_cur_freq = kbase_devfreq_cur_freq;
+@@ -661,7 +698,7 @@
+ 	}
+ 
+ #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
+-#if !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL)
++#if !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL) && !defined(CONFIG_MALI_PLATFORM_MT6768_T402AA)
+ 	err = kbase_ipa_init(kbdev);
+ 	if (err) {
+ 		dev_err(kbdev->dev, "IPA initialization failed");
+@@ -674,7 +711,10 @@
+ 	if (err)
+ 		goto init_core_mask_table_failed;
+ 
+-#if IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_GOVERNOR)
++#ifdef CONFIG_MALI_PLATFORM_MT6768_T402AA
++	kbdev->devfreq = devfreq_add_device(kbdev->dev, dp, "simple_ondemand",
++					    mt6768_t402aa_get_gov_data(kbdev));
++#elif IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_GOVERNOR)
+ 	mtk_devfreq_governor_update_profile(dp);
+ 
+ 	kbdev->devfreq = devfreq_add_device(kbdev->dev, dp,
+@@ -711,6 +751,14 @@
+ 	}
+ 
+ #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
++#ifdef CONFIG_MALI_PLATFORM_MT6768_T402AA
++	kbdev->devfreq_cooling = of_devfreq_cooling_register(kbdev->dev->of_node, kbdev->devfreq);
++	if (IS_ERR_OR_NULL(kbdev->devfreq_cooling)) {
++		dev_warn(kbdev->dev, "mt6768 GPU devfreq cooling register failed (%d)\n",
++			 PTR_ERR_OR_ZERO(kbdev->devfreq_cooling));
++		kbdev->devfreq_cooling = NULL;
++	}
++#else
+ 	kbdev->devfreq_cooling = of_devfreq_cooling_register_power(
+ 		kbdev->dev->of_node, kbdev->devfreq,
+ #if IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL)
+@@ -724,11 +772,12 @@
+ 		err = err == 0 ? -ENODEV : err;
+ 		goto cooling_reg_failed;
+ 	}
++#endif /* CONFIG_MALI_PLATFORM_MT6768_T402AA */
+ #endif
+ 
+ 	return 0;
+ 
+-#if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
++#if IS_ENABLED(CONFIG_DEVFREQ_THERMAL) && !defined(CONFIG_MALI_PLATFORM_MT6768_T402AA)
+ cooling_reg_failed:
+ 	devfreq_unregister_opp_notifier(kbdev->dev, kbdev->devfreq);
+ #endif /* CONFIG_DEVFREQ_THERMAL */
+@@ -747,7 +796,7 @@
+ 
+ init_core_mask_table_failed:
+ #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
+-#if !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL)
++#if !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL) && !defined(CONFIG_MALI_PLATFORM_MT6768_T402AA)
+ 	kbase_ipa_term(kbdev);
+ ipa_init_failed:
+ #endif /* CONFIG_MALI_MTK_DEVFREQ_THERMAL */
+@@ -782,7 +831,7 @@
+ 	kbase_devfreq_term_core_mask_table(kbdev);
+ 
+ #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
+-#if !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL)
++#if !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL) && !defined(CONFIG_MALI_PLATFORM_MT6768_T402AA)
+ 	kbase_ipa_term(kbdev);
+ #endif /* CONFIG_MALI_MTK_DEVFREQ_THERMAL */
+ #endif
+--- a/backend/gpu/mali_kbase_gpuprops_backend.c
++++ b/backend/gpu/mali_kbase_gpuprops_backend.c
+@@ -27,7 +27,9 @@
+ #include <device/mali_kbase_device.h>
+ #include <mali_kbase_hwaccess_gpuprops.h>
+ #include <mali_kbase_gpuprops_private_types.h>
++#if IS_ENABLED(CONFIG_MTK_GPUFREQ_V2) && !IS_ENABLED(CONFIG_MTK_GPU_LEGACY)
+ #include <mtk_gpufreq.h>
++#endif
+ 
+ int kbase_backend_gpuprops_get(struct kbase_device *kbdev, struct kbasep_gpuprops_regdump *regdump)
+ {
+--- a/ipa/mali_kbase_ipa_debugfs.c
++++ b/ipa/mali_kbase_ipa_debugfs.c
+@@ -299,6 +299,9 @@
+ 
+ void kbase_ipa_debugfs_init(struct kbase_device *kbdev)
+ {
++	if (!kbdev->ipa.fallback_model)
++		return;
++
+ 	mutex_lock(&kbdev->ipa.lock);
+ 
+ 	if (kbdev->ipa.configured_model != kbdev->ipa.fallback_model)
+--- a/mali_kbase_core_linux.c
++++ b/mali_kbase_core_linux.c
+@@ -5276,7 +5276,11 @@
+ 
+ int power_control_init(struct kbase_device *kbdev)
+ {
+-#ifndef CONFIG_OF
++#ifdef CONFIG_MALI_PLATFORM_MT6768_T402AA
++	/* MT6768 platform glue owns clocks, regulators, OPPs, and power domains. */
++	CSTD_UNUSED(kbdev);
++	return 0;
++#elif !defined(CONFIG_OF)
+ 	/* Power control initialization requires at least the capability to get
+ 	 * regulators and clocks from the device tree, as well as parsing
+ 	 * arrays of unsigned integer values.
+@@ -5419,6 +5423,10 @@
+ 
+ void power_control_term(struct kbase_device *kbdev)
+ {
++#ifdef CONFIG_MALI_PLATFORM_MT6768_T402AA
++	CSTD_UNUSED(kbdev);
++	return;
++#else
+ 	unsigned int i;
+ 
+ #if defined(CONFIG_PM_OPP)
+@@ -5452,6 +5460,7 @@
+ 		}
+ 	}
+ #endif
++#endif /* CONFIG_MALI_PLATFORM_MT6768_T402AA */
+ }
+ 
+ #if IS_ENABLED(CONFIG_DEBUG_FS)
+@@ -5859,7 +5868,7 @@
+ 
+ #ifdef CONFIG_MALI_DEVFREQ
+ #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
+-#if !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL)
++#if !IS_ENABLED(CONFIG_MALI_MTK_DEVFREQ_THERMAL) && !defined(CONFIG_MALI_PLATFORM_MT6768_T402AA)
+ 	if (kbdev->devfreq)
+ 		kbase_ipa_debugfs_init(kbdev);
+ #endif /* CONFIG_MALI_MTK_DEVFREQ_THERMAL */
+@@ -7082,6 +7091,8 @@
+ #if IS_ENABLED(CONFIG_OF)
+ #if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ static const struct of_device_id kbase_dt_ids[] = { { .compatible = "arm,mali-valhall" },
++#elif IS_ENABLED(CONFIG_MALI_PLATFORM_MT6768_T402AA)
++static const struct of_device_id kbase_dt_ids[] = { { .compatible = "mediatek,mt6768-mali" },
+ #else
+ static const struct of_device_id kbase_dt_ids[] = { { .compatible = "arm,malit6xx" },
+ 						    { .compatible = "arm,mali-midgard" },
+--- a/mali_kbase_kinstr_prfcnt.c
++++ b/mali_kbase_kinstr_prfcnt.c
+@@ -44,7 +44,9 @@
+ #include <uapi/linux/eventpoll.h>
+ #endif
+ 
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ #include <platform/mtk_mfg_counter.h>
++#endif
+ #ifdef CONFIG_MTK_PERF_TRACKER
+ #include <perf_tracker.h>
+ #endif
+@@ -279,6 +281,7 @@
+ 	return (__poll_t)0;
+ }
+ 
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ /* MTK GPU PMU */
+ u64 *kernel_dump;
+ //check the mtk tool using now
+@@ -290,6 +293,7 @@
+ struct mtk_gpu_perf{
+ 	uint64_t counter[VINSTR_PERF_COUNTER_LAST];
+ };
++#endif /* CONFIG_MALI_MTK_COMMON */
+ 
+ /**
+  * kbasep_kinstr_prfcnt_next_dump_time_ns() - Calculate the next periodic
+@@ -672,7 +676,9 @@
+ 	int read_idx;
+ 	size_t available_samples_count;
+ 
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ 	struct kbase_hwcnt_dump_buffer *tmp_buf;
++#endif
+ 
+ 	WARN_ON(!cli);
+ 	lockdep_assert_held(&cli->kinstr_ctx->lock);
+@@ -688,7 +694,11 @@
+ 	WARN_ON(available_samples_count < 1);
+ 	/* Reserve one slot to store the implicit sample taken on CMD_STOP */
+ 	available_samples_count -= 1;
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ 	if ((size_t)(write_idx - read_idx) == available_samples_count && mtk_pm_tool!=pm_ltr) {
++#else
++	if ((size_t)(write_idx - read_idx) == available_samples_count) {
++#endif
+ 		/* For periodic sampling, the current active dump
+ 		 * will be accumulated in the next sample, when
+ 		 * a buffer becomes available.
+@@ -703,6 +713,7 @@
+ 	 */
+ 	write_idx %= cli->sample_arr.sample_count;
+ 
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ 	/* MTK GPU PMU */
+ 	if (ds5_used) {
+ 		/* Check if there is a place to copy HWC block into. */
+@@ -714,6 +725,7 @@
+ 	} else {
+ 		tmp_buf = &cli->tmp_buf;
+ 	}
++#endif
+ 
+ 	ret = kbase_hwcnt_virtualizer_client_dump(cli->hvcli, &ts_start_ns, &ts_end_ns,
+ 						  &cli->tmp_buf);
+@@ -721,11 +733,13 @@
+ 	if (ret)
+ 		cli->sample_flags |= SAMPLE_FLAG_ERROR;
+ 
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ 	/* MTK GPU PMU */
+ 	if (mtk_pm_tool == pm_ltr && ds5_used == 0) {
+ 		kernel_dump = tmp_buf->dump_buf;
+ 		MTK_update_gpu_LTR();
+ 	}
++#endif
+ 
+ 	/* Make the sample ready and copy it to the userspace mapped buffer */
+ 	kbasep_kinstr_prfcnt_client_output_sample(cli, write_idx, user_data, ts_start_ns,
+@@ -1123,10 +1137,12 @@
+ 		if (err)
+ 			return -EFAULT;
+ 		rcode = kbasep_kinstr_prfcnt_cmd(cli, &control_cmd);
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ 		if (mtk_pm_tool != pm_non) {
+ 			MTK_kbasep_vinstr_hwcnt_set_interval(0);
+ 			ds5_used = 1;
+ 		}
++#endif
+ 	} break;
+ 	case _IOC_NR(KBASE_IOCTL_KINSTR_PRFCNT_GET_SAMPLE): {
+ 		struct prfcnt_sample_access sample_access;
+@@ -1152,13 +1168,16 @@
+ 	case _IOC_NR(KBASE_HWCNT_READER_SET_INTERVAL):
+ 		rcode = kbasep_kinstr_hwcnt_reader_ioctl_set_interval(
+ 			cli, (u32)arg);
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ 		if ((u32)arg == 0 && mtk_pm_tool != pm_non) {
+ 			ds5_used = 0;
+ 			if (mtk_pm_tool == pm_ltr)
+ 				MTK_kbasep_vinstr_hwcnt_set_interval(8000000);
+ 			else if (mtk_pm_tool == pm_swpm)
+ 				MTK_kbasep_vinstr_hwcnt_set_interval(1000000);
+-	} break;
++		}
++#endif
++		break;
+ 	default:
+ 		rcode = -EINVAL;
+ 		break;
+@@ -1252,7 +1271,9 @@
+ 	struct kbase_kinstr_prfcnt_client *cli = filp->private_data;
+ 
+ 	CSTD_UNUSED(inode);
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ 	if (ds5_used) {
++#endif
+ 		mutex_lock(&cli->kinstr_ctx->lock);
+ 
+ 		WARN_ON(cli->kinstr_ctx->client_count == 0);
+@@ -1263,7 +1284,9 @@
+ 		mutex_unlock(&cli->kinstr_ctx->lock);
+ 
+ 		kbasep_kinstr_prfcnt_client_destroy(cli);
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ 	}
++#endif
+ 
+ 	return 0;
+ }
+@@ -1917,6 +1940,7 @@
+ 		case KINSTR_PRFCNT_DUMP_BUFFER:
+ 			kbase_hwcnt_gpu_enable_map_from_cm(&cli->enable_map,
+ 							   &cli->config.enable_cm);
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ 			if(mtk_pm_tool==pm_ltr) {
+ 				cli->config.enable_cm.fe_bm[0] = 0xFFFFFFFFFFFFFFFF;
+ 				cli->config.enable_cm.fe_bm[1] = 0xFFFFFFFFFFFFFFFF;
+@@ -1927,6 +1951,7 @@
+ 				cli->config.enable_cm.mmu_l2_bm[0] = 0xFFFFFFFFFFFFFFFF;
+ 				cli->config.enable_cm.mmu_l2_bm[1] = 0xFFFFFFFFFFFFFFFF;
+ 			}
++#endif
+ 			cli->sample_count = cli->config.buffer_count;
+ 			cli->sample_size =
+ 				kbasep_kinstr_prfcnt_get_sample_size(cli, kinstr_ctx->metadata);
+@@ -2292,6 +2317,7 @@
+ 	return;
+ }
+ 
++#if IS_ENABLED(CONFIG_MALI_MTK_COMMON)
+ /* MTK GPU PMU */
+ void MTK_update_mtk_pm(int flag)
+ {
+@@ -2485,4 +2511,5 @@
+ 	//trace_perf_index_sbin(sbin_data_print, VINSTR_PERF_COUNTER_LAST, sbin_data_ctl);
+ 	trace_perf_index_gpu(gpu_perf_counter.counter, VINSTR_PERF_COUNTER_LAST);
+ #endif
+-}
+\ No newline at end of file
++}
++#endif /* CONFIG_MALI_MTK_COMMON */
+\ No newline at end of file
+--- a/thirdparty/mali_kbase_mmap.c
++++ b/thirdparty/mali_kbase_mmap.c
+@@ -356,7 +356,7 @@
+ 					      const unsigned long pgoff, const unsigned long flags)
+ {
+ 	struct mm_struct *mm = current->mm;
+-	struct vm_unmapped_area_info info;
++	struct vm_unmapped_area_info info = { 0 };
+ 	unsigned long align_offset = 0;
+ 	unsigned long align_mask = 0;
+ #if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)

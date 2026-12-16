@@ -1,0 +1,59 @@
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.c
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.c
+@@ -262,6 +262,8 @@
+ static const struct mtk_mmsys_driver_data mt6768_mmsys_driver_data = {
+ 	.main_path = mt8183_mtk_ddp_main,
+ 	.main_len = ARRAY_SIZE(mt8183_mtk_ddp_main),
++	.min_width = 1,
++	.min_height = 1,
+ 	.mmsys_dev_num = 1,
+ };
+ 
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -519,7 +519,7 @@
+ 
+ 	con = mtk_ovl_fmt_convert(ovl, state);
+ 	if (state->base.fb) {
+-		con |= state->base.alpha & OVL_CON_ALPHA;
++		con |= (state->base.alpha >> 8) & OVL_CON_ALPHA;
+ 
+ 		/*
+ 		 * For blend_modes supported SoCs, always enable alpha blending.
+--- a/drivers/gpu/drm/mediatek/mtk_crtc.c
++++ b/drivers/gpu/drm/mediatek/mtk_crtc.c
+@@ -944,7 +944,8 @@
+ 
+ static int mtk_crtc_init_comp_planes(struct drm_device *drm_dev,
+ 				     struct mtk_crtc *mtk_crtc,
+-				     int comp_idx, int pipe)
++				     int comp_idx, int pipe,
++				     int total_planes)
+ {
+ 	int num_planes = mtk_crtc_num_comp_planes(mtk_crtc, comp_idx);
+ 	struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[comp_idx];
+@@ -954,12 +955,12 @@
+ 		ret = mtk_plane_init(drm_dev,
+ 				&mtk_crtc->planes[mtk_crtc->layer_nr],
+ 				BIT(pipe),
+-				mtk_crtc_plane_type(mtk_crtc->layer_nr, num_planes),
++				mtk_crtc_plane_type(mtk_crtc->layer_nr, total_planes),
+ 				mtk_ddp_comp_supported_rotations(comp),
+ 				mtk_ddp_comp_get_blend_modes(comp),
+ 				mtk_ddp_comp_get_formats(comp),
+ 				mtk_ddp_comp_get_num_formats(comp),
+-				mtk_ddp_comp_is_afbc_supported(comp), i);
++				mtk_ddp_comp_is_afbc_supported(comp), mtk_crtc->layer_nr);
+ 		if (ret)
+ 			return ret;
+ 
+@@ -1083,7 +1084,8 @@
+ 		return -ENOMEM;
+ 
+ 	for (i = 0; i < mtk_crtc->ddp_comp_nr; i++) {
+-		ret = mtk_crtc_init_comp_planes(drm_dev, mtk_crtc, i, crtc_i);
++		ret = mtk_crtc_init_comp_planes(drm_dev, mtk_crtc, i, crtc_i,
++						num_comp_planes);
+ 		if (ret)
+ 			return ret;
+ 	}
